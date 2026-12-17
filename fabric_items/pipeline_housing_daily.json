@@ -1,0 +1,79 @@
+{
+  "properties": {
+    "description": "Loads new and changed housing records, checks each data layer, and publishes accepted reporting data.",
+    "concurrency": 1,
+    "activities": [
+      {
+        "name": "prepare_housing_records",
+        "description": "Preserves source responses, checks downloaded records, and prepares Silver data with PySpark.",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "typeProperties": {
+          "workspaceId": "__workspace_id__",
+          "notebookId": "__clean_notebook_id__",
+          "parameters": {
+            "settings_json": {
+              "value": "__settings_json__",
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_mode": {
+              "value": "load",
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "publish_housing_records",
+        "description": "Reconciles Silver records and publishes Warehouse data and its checkpoint in one checked transaction.",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {
+            "activity": "prepare_housing_records",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": {
+          "timeout": "0.01:00:00",
+          "retry": 0,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "typeProperties": {
+          "workspaceId": "__workspace_id__",
+          "notebookId": "__validate_notebook_id__",
+          "parameters": {
+            "settings_json": {
+              "value": "__settings_json__",
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_mode": {
+              "value": "publish",
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

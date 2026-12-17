@@ -1,0 +1,10 @@
+.private/
+.venv/
+__pycache__/
+*.pyc
+.env
+*.token
+*.log
+test_results_local/
+downloaded_data/
+**/.ipynb_checkpoints/

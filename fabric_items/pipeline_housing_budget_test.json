@@ -1,0 +1,61 @@
+{
+  "properties": {
+    "description": "Checks labelled budget inputs and creates an explicit test-only failure at the 85 percent actual or forecast threshold. Does not send messages or change budgets.",
+    "concurrency": 1,
+    "parameters": {
+      "test_budget": {"type": "String", "defaultValue": "100"},
+      "test_spend": {"type": "String", "defaultValue": "0"},
+      "test_forecast": {"type": "String", "defaultValue": ""}
+    },
+    "activities": [
+      {
+        "name": "calculate_test_condition",
+        "description": "Stores clearly labelled test amounts, refreshes the test report and returns the actual or forecast threshold condition.",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {"timeout": "0.00:15:00", "retry": 0, "secureInput": false, "secureOutput": false},
+        "typeProperties": {
+          "workspaceId": "__workspace_id__",
+          "notebookId": "__monitor_notebook_id__",
+          "parameters": {
+            "settings_json": {"type": "string", "value": "__settings_json__"},
+            "run_mode": {"type": "string", "value": "budget_demo"},
+            "test_budget": {"type": "string", "value": {"type": "Expression", "value": "@pipeline().parameters.test_budget"}},
+            "test_spend": {"type": "string", "value": {"type": "Expression", "value": "@pipeline().parameters.test_spend"}},
+            "test_forecast": {"type": "string", "value": {"type": "Expression", "value": "@pipeline().parameters.test_forecast"}}
+          }
+        }
+      },
+      {
+        "name": "check_test_threshold",
+        "description": "Turns a true test condition into a named pipeline failure without crashing Spark or sending a notification.",
+        "type": "IfCondition",
+        "dependsOn": [{"activity": "calculate_test_condition", "dependencyConditions": ["Succeeded"]}],
+        "typeProperties": {
+          "expression": {"type": "Expression", "value": "@json(activity('calculate_test_condition').output.result.exitValue).alert_condition"},
+          "ifTrueActivities": [
+            {
+              "name": "expected_budget_test_failure",
+              "description": "Records the deliberate test-only threshold failure; does not alter spending, housing records or recipients.",
+              "type": "Fail",
+              "dependsOn": [],
+              "typeProperties": {
+                "errorCode": "EXPECTED_BUDGET_TEST_THRESHOLD",
+                "message": "TEST ONLY: the labelled actual or forecast percentage reaches 85 percent. No message is sent."
+              }
+            }
+          ],
+          "ifFalseActivities": [
+            {
+              "name": "confirm_below_threshold",
+              "description": "Confirms that the labelled actual and forecast inputs remain below the threshold.",
+              "type": "Wait",
+              "dependsOn": [],
+              "typeProperties": {"waitTimeInSeconds": 1}
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

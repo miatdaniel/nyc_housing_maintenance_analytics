@@ -13,7 +13,7 @@ $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
 $target = $state.environments.$Environment
 $specifications = @(
     @{ name='dimension_building'; description='Official buildings in the selected borough.'; columns=[ordered]@{
-        building_id='int64'; borough='string'; house_number='string'; street_name='string'; postal_code='string'; building_type='string'
+        building_id='int64'; borough='string'; house_number='string'; street_name='string'; postal_code='string'; building_type='string'; building_record_source='string'
     }},
     @{ name='dimension_violation_class'; description='Published source classes with clear reporting labels.'; columns=[ordered]@{
         source_class='string'; class_description='string'
@@ -30,7 +30,15 @@ $specifications = @(
         total_violations='int64'; open_violations='int64'; load_status='string'
     }},
     @{ name='alert_test_values'; description='Clearly labelled alert demonstration values, not actual Azure charges.'; columns=[ordered]@{
-        observation_time='dateTime'; test_budget='decimal'; test_spend='decimal'; threshold_percent='decimal'; is_test='boolean'
+        observation_time='dateTime'; test_budget='decimal'; test_spend='decimal'; threshold_percent='decimal'; is_test='boolean'; test_forecast='decimal'
+    }},
+    @{ name='cost_history'; description='Private actual and forecast billing observations for the entire supplied capacity, not an exact project allocation.'; columns=[ordered]@{
+        observed_at='dateTime';period_start='dateTime';actual_cost='decimal';forecast_cost='decimal';
+        currency='string';scope_label='string';source_status='string'
+    }},
+    @{ name='pipeline_health'; description='Independent observations of the project pipeline and unresolved quality records.'; columns=[ordered]@{
+        observed_at='dateTime';pipeline_status='string';started_at='dateTime';ended_at='dateTime';
+        last_publication_at='dateTime';unresolved_quality_rows='int64';health_status='string'
     }}
 )
 $tables = foreach ($specification in $specifications) {
@@ -39,7 +47,9 @@ $tables = foreach ($specification in $specifications) {
             name=$entry.Key; dataType=$entry.Value; sourceColumn=$entry.Key
             summarizeBy='none'; description=($entry.Key -replace '_',' ')
         }
-        if ($entry.Value -eq 'dateTime') { $column.formatString = 'yyyy-MM-dd HH:mm' }
+        if ($entry.Value -eq 'dateTime') {
+            $column.formatString = if ($entry.Key.EndsWith('_date')) { 'yyyy-MM-dd' } else { 'yyyy-MM-dd HH:mm' }
+        }
         $column
     }
     @{
@@ -65,7 +75,18 @@ $violationTable.measures = @(
     @{ name='loaded_violations'; expression='MAXX(TOPN(1, load_history, load_history[completed_at], DESC), load_history[total_violations])'; formatString='#,0'; description='Shows total known violation records in the most recent committed load.' }
 )
 ($tables | Where-Object name -eq 'alert_test_values').measures = @(
-    @{ name='test_budget_used_percent'; expression='VAR latest_time = MAX(alert_test_values[observation_time]) RETURN CALCULATE(DIVIDE(SUM(alert_test_values[test_spend]), SUM(alert_test_values[test_budget])) * 100, alert_test_values[observation_time] = latest_time)'; formatString='0.0"%"'; description='Shows the latest demonstration percentage, not real spending.' }
+    @{ name='test_budget_used_percent'; expression='VAR latest_time = MAX(alert_test_values[observation_time]) RETURN CALCULATE(DIVIDE(SUM(alert_test_values[test_spend]), SUM(alert_test_values[test_budget])) * 100, alert_test_values[observation_time] = latest_time)'; formatString='0.0"%"'; description='Shows the latest demonstration percentage, not real spending.' },
+    @{ name='test_forecast_percent'; expression='VAR latest_time = MAX(alert_test_values[observation_time]) RETURN CALCULATE(DIVIDE(SUM(alert_test_values[test_forecast]), SUM(alert_test_values[test_budget])) * 100, alert_test_values[observation_time] = latest_time)'; formatString='0.0"%"'; description='Shows a labelled test forecast percentage, not the Azure forecast.' }
+)
+($tables | Where-Object name -eq 'cost_history').measures = @(
+    @{name='capacity_actual_cost';expression='MAXX(TOPN(1, cost_history, cost_history[observed_at], DESC), cost_history[actual_cost])';formatString='#,0.00';description='Shows reported month-to-date costs for the supplied capacity.'},
+    @{name='capacity_forecast_cost';expression='MAXX(TOPN(1, cost_history, cost_history[observed_at], DESC), cost_history[forecast_cost])';formatString='#,0.00';description='Shows the provider month-end forecast including reported actual charges.'},
+    @{name='billing_currency';expression='MAXX(TOPN(1, cost_history, cost_history[observed_at], DESC), cost_history[currency])';description='Identifies the currency supplied by the billing service.'},
+    @{name='cost_observed_utc';expression='MAX(cost_history[observed_at])';formatString='yyyy-MM-dd HH:mm';description='Shows when this billing observation is retrieved in UTC.'}
+)
+($tables | Where-Object name -eq 'pipeline_health').measures = @(
+    @{name='latest_pipeline_status';expression='MAXX(TOPN(1, pipeline_health, pipeline_health[observed_at], DESC), pipeline_health[pipeline_status])';description='Shows the latest independently observed pipeline state.'},
+    @{name='pending_quality_records';expression='MAXX(TOPN(1, pipeline_health, pipeline_health[observed_at], DESC), pipeline_health[unresolved_quality_rows])';formatString='#,0';description='Counts quality records still awaiting a documented resolution.'}
 )
 $relations = @(
     @{ name='relationship_violation_building'; fromTable='fact_violation'; fromColumn='building_id'; toTable='dimension_building'; toColumn='building_id' },
@@ -106,7 +127,7 @@ if ($matches.Count -eq 0) {
     }
 } else {
     $item = $matches[0]
-    Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/semanticModels/$($item.id)/updateDefinition" -SubscriptionId $SubscriptionId -Body @{definition=$definition} | Out-Null
+    Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/semanticModels/$($item.id)/updateDefinition" -SubscriptionId $SubscriptionId -Body @{definition=$definition} -NoResult | Out-Null
 }
 $target | Add-Member -NotePropertyName semantic_model_housing -NotePropertyValue $item.id -Force
 $state | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $StatePath -Encoding utf8

@@ -6,10 +6,12 @@ Real NYC housing records support a simple question: which buildings have serious
 
 Implementation is in progress. Completed checks and limitations appear in [test results](project_docs/test_results.md) and the [issue log](project_docs/issue_log.md). The repository does not claim that an untested component is ready.
 
+Development and independent testing loads, Warehouse checks, business-measure reconciliation, rendered overview cards and report-only recovery pass. Production release/schedules, saved notification and billing authorization, and the deferred native agent remain pending.
+
 ## Data flow
 
 ```text
-daily schedule: 02:00 UTC
+planned daily schedule: 02:00 UTC
     |
 official NYC building and violation APIs
     |
@@ -36,6 +38,12 @@ The initial business scope is Staten Island. The first load establishes a comple
 Fabric runs the project. This public repository contains reviewed source and documentation, not the underlying datasets and not an automatic production deployment connection.
 
 Recorded violations support investigation; they do not prove a physical repair. Weekly business history starts with project observations rather than invented historical states.
+
+## Verified overview
+
+![Recorded maintenance priorities from the verified development report](project_docs/images/housing_overview.png)
+
+This 17 December 2026 report export shows actual observed source counts. The three cards reconcile with SQL. It is not a production deployment or a forecast of completed repairs; private billing and contact information are excluded.
 
 ## Sources
 

@@ -18,6 +18,12 @@ The workspaces use the approved existing capacity. Workspace separation does not
 | `notebook_housing_clean` | Downloads source pages and prepares records with PySpark |
 | `notebook_housing_validate` | Reconciles accepted batches, stages them, and calls the SQL publication procedure |
 | `pipeline_housing_daily` | Runs preparation before publication with the same run identifier |
+| `notebook_housing_monitor` | Records independent daily-pipeline health, validates private billing responses and returns labelled budget-test conditions |
+| `pipeline_housing_monitor` | Retrieves authenticated capacity actual/forecast responses and runs independent monitoring; authorization and scheduling are separate gates |
+| `pipeline_housing_budget_test` | Tests exact actual/forecast budget boundaries without sending messages or changing budgets |
+| `pipeline_housing_notifications` | Sends one explicitly approved message through the selected authorized Outlook connection; sending is disabled by default |
+| `report_housing_overview` | Shows recorded open violations, class-C counts and buildings for maintenance review |
+| `report_housing_operations` | Shows observed history, publication and quality status, labelled tests and private capacity billing |
 
 ```text
 scheduled pipeline
@@ -35,7 +41,7 @@ The native description field explains the purpose of each created item and pipel
 
 The Warehouse checkpoint is the authoritative last completed source position. Extraction includes that boundary again, sorts by source update time and business identifier, and uses an upper source time.
 
-An accepted source batch remains available even when Silver completes before Gold. A retry can therefore repeat the batch without skipping records that Silver already contains.
+An accepted source batch and an extraction manifest remain available even when Silver completes before Gold. A retry can therefore repeat the batch without skipping records that Silver already contains.
 
 The SQL transaction checks business totals and relationships before committing current data, a daily observation, and the checkpoint. Report refresh remains a separate outcome after the transaction.
 
@@ -43,15 +49,25 @@ Source deletion is not established by absence from an incremental result. Source
 
 ## Source extraction
 
-A small HTTP section handles page requests, bounded retries, original response preservation, and source revision checks. PySpark performs record preparation, duplicate detection, joins, and Delta updates.
+A small HTTP section handles page requests, bounded retries, original response preservation, and source revision checks. Normal requests advance by the ordered business identifier within a fixed update-time window rather than skipping increasingly large page offsets. PySpark performs record preparation, duplicate detection, joins, and Delta updates.
 
 The pipeline orchestrates the notebooks. This keeps the source API logic visible without adding a separate ingestion application.
+
+The approved reference rule handles exact building IDs absent from the master source. One consistent official violation address can supply the address, with explicit provenance and unknown master details. The issue log records the original gap and its verification.
 
 ## Publication and releases
 
 Fabric deployment pipelines promote approved definitions between environments. The portfolio repository has no production deployment credential or automatic Fabric deployment connection.
 
 Native pipeline health-agent and alert configuration remain subject to actual tenant support and explicit verification.
+
+## Independent monitoring and privacy
+
+The planned independent check runs at 03:00 UTC, after the planned 02:00 UTC daily load. Both production schedules remain gated by release approval and runtime evidence.
+
+Two native Web activities retrieve capacity billing through a separate `WebForPipeline` connection. The notebook receives response data, not connector tokens. Secure pipeline input/output settings protect the billing payloads, and public portfolio previews exclude financial data.
+
+Pipeline health comes from the project's own execution and committed publication records. It does not depend on enabling the tenant data-collection setting used by the deferred native agent.
 
 ## References
 

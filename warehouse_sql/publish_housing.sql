@@ -17,6 +17,11 @@ BEGIN
         THROW 51003, 'The staged checkpoint belongs to another run.', 1;
     IF (SELECT COUNT_BIG(*) FROM dbo.staging_checkpoint) <> 2
         THROW 51004, 'Exactly two source checkpoints are required.', 1;
+    IF EXISTS (
+        SELECT 1 FROM dbo.staging_checkpoint AS candidate
+        JOIN dbo.load_checkpoint AS completed ON completed.source_name = candidate.source_name
+        WHERE candidate.source_updated_at < completed.source_updated_at
+    ) THROW 51009, 'A replay cannot move a completed source checkpoint backwards.', 1;
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -26,13 +31,22 @@ BEGIN
             street_name = source.street_name, postal_code = source.postal_code,
             building_type = source.building_type, residential_units = source.residential_units,
             source_record_status = source.source_record_status,
+            building_record_source = source.building_record_source,
             source_updated_at = source.source_updated_at, row_hash = source.row_hash
         FROM dbo.dimension_building AS target
         JOIN dbo.staging_building AS source ON source.building_id = target.building_id
-        WHERE source.row_hash <> target.row_hash OR source.source_updated_at > target.source_updated_at;
+        WHERE (source.building_record_source = 'building dataset' AND target.building_record_source = 'violation dataset')
+           OR (source.building_record_source = target.building_record_source
+               AND source.source_updated_at >= target.source_updated_at
+               AND (source.row_hash <> target.row_hash OR source.source_updated_at > target.source_updated_at));
 
-        INSERT INTO dbo.dimension_building
-        SELECT source.*
+        INSERT INTO dbo.dimension_building (
+            building_id, borough, house_number, street_name, postal_code, building_type,
+            residential_units, source_record_status, building_record_source, source_updated_at, row_hash
+        )
+        SELECT source.building_id, source.borough, source.house_number, source.street_name,
+               source.postal_code, source.building_type, source.residential_units,
+               source.source_record_status, source.building_record_source, source.source_updated_at, source.row_hash
         FROM dbo.staging_building AS source
         WHERE NOT EXISTS (SELECT 1 FROM dbo.dimension_building AS target WHERE target.building_id = source.building_id);
 
@@ -44,10 +58,16 @@ BEGIN
             source_updated_at = source.source_updated_at, row_hash = source.row_hash
         FROM dbo.fact_violation AS target
         JOIN dbo.staging_violation AS source ON source.violation_id = target.violation_id
-        WHERE source.row_hash <> target.row_hash OR source.source_updated_at > target.source_updated_at;
+        WHERE source.source_updated_at >= target.source_updated_at
+          AND (source.row_hash <> target.row_hash OR source.source_updated_at > target.source_updated_at);
 
-        INSERT INTO dbo.fact_violation
-        SELECT source.*
+        INSERT INTO dbo.fact_violation (
+            violation_id, building_id, source_class, record_status, inspection_date, status_date,
+            original_deadline, order_code, violation_description, source_updated_at, row_hash
+        )
+        SELECT source.violation_id, source.building_id, source.source_class, source.record_status,
+               source.inspection_date, source.status_date, source.original_deadline, source.order_code,
+               source.violation_description, source.source_updated_at, source.row_hash
         FROM dbo.staging_violation AS source
         WHERE NOT EXISTS (SELECT 1 FROM dbo.fact_violation AS target WHERE target.violation_id = source.violation_id);
 
@@ -56,6 +76,11 @@ BEGIN
             LEFT JOIN dbo.dimension_building AS b ON b.building_id = v.building_id
             WHERE b.building_id IS NULL
         ) THROW 51005, 'A violation has no matching building.', 1;
+        IF EXISTS (
+            SELECT 1 FROM dbo.fact_violation AS v
+            LEFT JOIN dbo.dimension_violation_class AS c ON c.source_class = v.source_class
+            WHERE c.source_class IS NULL
+        ) THROW 51010, 'A violation has no documented source-class reference.', 1;
 
         IF EXISTS (SELECT violation_id FROM dbo.fact_violation GROUP BY violation_id HAVING COUNT_BIG(*) > 1)
             THROW 51006, 'Published violations contain duplicate identifiers.', 1;

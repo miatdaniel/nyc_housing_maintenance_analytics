@@ -13,6 +13,7 @@
 | `building_type` | Published building classification |
 | `residential_units` | Published class-A apartment count; not an invented occupancy measure |
 | `source_record_status` | Published building-record status |
+| `building_record_source` | `building dataset` or `violation dataset`; the second identifies a verified address reference whose master building details remain unknown |
 | `source_class` | Published violation class; I is not assigned an invented hazard rank |
 | `record_status` | `open` or `closed`, mapped from the dedicated source status field |
 | `inspection_date` | Date the source records the observed violation |
@@ -42,6 +43,8 @@
 `data_quality_rejected_rows` stores the run, source, record key where valid, original selected record values, failure reason, rejection time, and review status.
 
 Null in an optional field means unknown. A malformed supplied value differs from a legitimately missing value.
+
+The approved reference rule keeps exact building IDs from real violation records when the building master lacks them. It accepts an address only when the official violation source supplies one consistent address and its reference count reconciles. It does not invent missing building details.
 
 ## Reporting views
 

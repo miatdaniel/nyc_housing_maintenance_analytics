@@ -28,6 +28,34 @@
 
 **Status:** Resolved.
 
+## report_display_units
+
+**Observation:** The rendered overview shows `72K` although the underlying measure is exactly 71,658. An earlier whole-page text check also finds 71,658 in the table total, which does not prove that the card itself is correct.
+
+**Cause:** Visual display units apply after the measure's numeric format. The automatic setting scales the card independently of its `#,0` format.
+
+**Correction:** Set the card's units to None, use plain-English visual field aliases, and check each card's title and exact adjacent value in the rendered export.
+
+**Why:** A manager should see the exact count, and a table total must not substitute for checking the intended visual.
+
+**Reference:** [Power BI display units](https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-display-units).
+
+**Verification:** The exported PDF displays the three exact business values beside their intended card titles. An older PNG with rounded units is not used as verification.
+
+**Status:** Resolved and rendered verification passed.
+
+## reference_data_release
+
+**Observation:** Fabric deployment moves Warehouse definitions, not the four source-class lookup rows.
+
+**Correction:** An explicit versioned reference-data step maintains those four labels after deployment. Gold also checks the class relationship before committing.
+
+**Why:** A schema-only release must not leave the target model without its reference labels.
+
+**Verification:** The isolated SQL fixture suite runs successfully with the target reference data; no fixture business records remain afterward.
+
+**Status:** Verified in testing.
+
 ## lakehouse_endpoint_names
 
 **Observation:** A Lakehouse and its generated SQL analytics endpoint share a display name.
@@ -44,9 +72,9 @@
 
 **Correction:** The publication procedure uses its explicit `TRY`/`CATCH`, rollback, and rethrow path without the unsupported setting.
 
-**Verification:** The corrected procedure deploys successfully. Transaction rollback behavior still requires its runtime test.
+**Verification:** The corrected procedure deploys successfully. The isolated SQL runtime suite verifies rollback without advancing the checkpoint.
 
-**Status:** Syntax/deployment resolved; runtime transaction verification pending.
+**Status:** Resolved and runtime rollback verified.
 
 ## native_agent_data_collection
 
@@ -59,3 +87,99 @@
 **Impact:** The monitoring item is not proof of active telemetry or working agent diagnosis. Normal project load/checkpoint records remain part of the application.
 
 **Status:** Pending administrator decision at the final agent stage.
+
+## verified_building_reference_gap
+
+**Observation:** The first complete download contains 22,481 building records and 194,296 violation records. The Silver relationship gate finds 285 violations referencing 12 building IDs absent from the building dataset. Of those violations, 56 are recorded open.
+
+**Evidence:** The building API returns no records for the exact 12 IDs, even without the borough filter. Grouping the official violation addresses by those IDs returns one consistent address for each.
+
+**Approved correction:** Use those verified official violation addresses for referenced building members. Keep missing building classification, unit count, and building-record status unknown. Record `building_record_source` explicitly rather than claiming the master dataset contains those records.
+
+**Quality history:** Keep the original rejected relationship records with their review/resolution information. No violation disappears to make the relationship check pass.
+
+**Recovery:** Reuse the retained complete baseline, check its source counts within the retained timestamp boundary, and record a new replay run. The first run does not advance the Warehouse checkpoint.
+
+**Verification:** Retained-baseline replay completes without another full download. Silver has 22,493 referenced buildings, zero unmatched violations, and no invented master details. Gold and Power BI reconcile.
+
+**Status:** Resolved under the approved source-provenance rule.
+
+## baseline_page_performance
+
+**Observation:** The initial baseline download and checks run for approximately 23 minutes before the relationship gate stops publication.
+
+**Change:** Normal extraction uses ordered business-key continuation instead of repeatedly skipping increasingly large offsets. Raw baseline replay avoids downloading the retained records again.
+
+**Verification:** The retained replay completes in approximately two minutes. The independent test environment's complete fresh load and report refresh take approximately 20 minutes 34 seconds.
+
+**Status:** Replay and complete testing load verified. These different operations are not presented as a like-for-like performance comparison.
+
+## warehouse_metadata_function
+
+**Observation:** Fabric Warehouse rejects `COL_LENGTH`.
+
+**Correction:** The schema migration checks the supported `sys.columns` catalog and uses the supported nullable-column addition.
+
+**Verification:** Schema and publication procedure deploy successfully after the correction.
+
+**Status:** Resolved.
+
+## notebook_parameter_shape
+
+**Observation:** A report-only test fails before notebook execution with `NotebookBadWebRequest`. Trying to fetch its execution snapshot then returns `ItemNotFound`, obscuring the original cause.
+
+**Cause:** Notebook API parameters require separate `type` and `value` fields. Plain string values do not form a valid execution request.
+
+**Correction:** Validate parameter objects before submission. Persist and report the generic failed-job reason before trying to read an execution snapshot.
+
+**Verification:** Malformed input is rejected before submission. The corrected report-only cloud run completes in approximately 32 seconds and confirms that no Warehouse load repeats.
+
+**Status:** Resolved.
+
+## billing_authentication
+
+**Observation:** Azure Management token acquisition in the monitoring notebook times out. The same project account can read real costs and forecasts through authenticated Azure API requests.
+
+**Evidence:** NotebookUtils documents Storage, Power BI, Key Vault and Kusto audience keys; ARM is not listed. A working SQL resource token is not proof of ARM support.
+
+**Correction:** Keep connector authentication outside notebook code. Authenticated pipeline responses supply billing data; the notebook validates, retains and publishes those responses without receiving connector tokens.
+
+**Verification:** A clearly identified manual API test persists real actual/forecast data and refreshes reporting. Native connector integration and unattended execution still need verification.
+
+**Status:** Parsing and reporting verified; automatic connection setup pending.
+
+## deliberate_budget_test_failure
+
+**Observation:** Raising a test-only threshold exception inside Spark produces a generic cancelled-session job reason.
+
+**Correction:** The notebook returns the exact labelled condition. An isolated test pipeline uses a named Fail activity when that condition is true.
+
+**Why:** A deliberate operational test must expose its own reason rather than resemble a Spark engine fault.
+
+**Verification:** The native test pipeline succeeds below the boundary and produces `EXPECTED_BUDGET_TEST_THRESHOLD` for both actual and forecast values exactly at 85 percent. No messages are sent.
+
+**Status:** Resolved and complete pipeline tests passed.
+
+## outlook_authorization
+
+**Observation:** The earlier Outlook sender's OAuth refresh token expires after inactivity. The approved test fails before sending.
+
+**Response:** Keep that failure and its one-send guard. Do not retry it automatically or reauthorize an existing shared connection.
+
+**Current path:** A separately approved project-only Outlook connection uses the new test mailbox. Its sign-in remains a user action; recipient and sender details stay in private runtime settings.
+
+**Verification:** Missing authorization blocks the new test before submission.
+
+**Status:** Awaiting connection sign-in. No delivered email is claimed.
+
+## native_http_connection_kind
+
+**Observation:** A `Web` connection triggers a missing-dataset-settings error. A `RestService` connection is rejected by the Web activity.
+
+**Cause:** The supported connection catalog distinguishes the pipeline HTTP connector, `WebForPipeline`, from similarly named connectors. Display-name inference is not a reliable binding rule.
+
+**Correction:** Select `WebForPipeline.Contents` from the actual supported-connection metadata. Validate its owner, project name and Azure Management HTTPS root before publishing billing.
+
+**Verification:** An anonymous temporary pipeline reads official NYC metadata through `WebForPipeline`. A following activity checks the dataset identifier at the JSON root. The pipeline and all temporary connections are removed after success.
+
+**Status:** Native connector and response shape verified. The real billing connection still requires its own saved authorization.

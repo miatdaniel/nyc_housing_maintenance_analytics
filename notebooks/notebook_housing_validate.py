@@ -19,6 +19,8 @@ import json
 import struct
 import uuid
 from datetime import datetime
+from time import monotonic, sleep
+from urllib.parse import urlsplit
 
 import notebookutils
 import pyodbc
@@ -32,13 +34,57 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 settings = json.loads(settings_json)
 if not {"workspace_id", "silver_id", "warehouse_id"}.issubset(settings):
     raise ValueError("The publication environment settings are incomplete.")
-if run_mode not in {"publish", "connection_test"}:
+if run_mode not in {"publish", "connection_test", "refresh_only"}:
     raise ValueError("The publication mode is not recognized.")
+if run_mode != "connection_test" and not settings.get("semantic_model_id"):
+    raise ValueError("The reporting model is missing from this environment's publication settings.")
 run_id = str(uuid.UUID(run_id)) if run_id else str(uuid.uuid4())
 silver_files = (
     f"abfss://{settings['workspace_id']}@onelake.dfs.fabric.microsoft.com/"
     f"{settings['silver_id']}/Files"
 )
+
+
+def refresh_reporting_model():
+    model_id = str(uuid.UUID(settings["semantic_model_id"]))
+    refresh_base = (
+        f"https://api.powerbi.com/v1.0/myorg/groups/{settings['workspace_id']}"
+        f"/datasets/{model_id}/refreshes"
+    )
+    headers = {"Authorization": "Bearer " + notebookutils.credentials.getToken("pbi")}
+    refresh = requests.post(
+        refresh_base, headers=headers,
+        json={"type": "full", "commitMode": "transactional", "retryCount": 0},
+        timeout=(15, 60),
+    )
+    refresh.raise_for_status()
+    location = refresh.headers.get("Location")
+    if not location:
+        raise RuntimeError("Power BI accepts no identifiable refresh job; inspect publication before retrying.")
+    refresh_path = urlsplit(location).path
+    if not refresh_path.startswith(urlsplit(refresh_base).path + "/"):
+        raise RuntimeError("Power BI returns an unexpected refresh job path.")
+    refresh_url = "https://api.powerbi.com" + refresh_path
+    deadline = monotonic() + 600
+    while True:
+        progress = requests.get(refresh_url, headers=headers, timeout=(15, 60))
+        progress.raise_for_status()
+        details = progress.json()
+        status = details["status"]
+        if status == "Completed":
+            return "completed"
+        if status in {"Failed", "Cancelled", "TimedOut", "Disabled"}:
+            raise RuntimeError(f"Power BI refresh {status}: {details.get('messages', [])}")
+        if monotonic() >= deadline:
+            raise TimeoutError("Power BI refresh exceeds the publication wait limit.")
+        sleep(max(15, int(progress.headers.get("Retry-After", "15"))))
+
+
+if run_mode == "refresh_only":
+    outcome = {"report_refresh": refresh_reporting_model(), "warehouse_load": "not_repeated"}
+    print(json.dumps(outcome))
+    notebookutils.notebook.exit(json.dumps(outcome))
+
 response = requests.get(
     f"https://api.fabric.microsoft.com/v1/workspaces/{settings['workspace_id']}/warehouses/{settings['warehouse_id']}",
     headers={"Authorization": "Bearer " + notebookutils.credentials.getToken("pbi")},
@@ -84,7 +130,7 @@ stage_tables = {"buildings": "staging_building", "violations": "staging_violatio
 for source_name, stage_name in stage_tables.items():
     info = manifest["sources"][source_name]
     candidate = spark.read.format("delta").load(info["candidate_path"])
-    if candidate.count() != info["accepted_count"]:
+    if candidate.count() != info["candidate_count"]:
         raise ValueError(f"{source_name}: candidate records do not match the extraction manifest.")
     key = "building_id" if source_name == "buildings" else "violation_id"
     if candidate.groupBy(key).count().where(F.col("count") > 1).limit(1).count():
@@ -143,6 +189,17 @@ result = {
     "source_reconciliation": "passed", "report_refresh": "not_started",
 }
 notebookutils.fs.mkdirs("Files/test_results")
+notebookutils.fs.put(f"Files/test_results/gold_{run_id}.json", json.dumps(result, indent=2), True)
+
+# %% [markdown]
+# ## Refresh and verify Power BI
+# The Warehouse transaction already succeeds before this step starts. A failed
+# report refresh leaves that data intact and reports a separate publication failure.
+# The pipeline does not report overall success until the refresh completes.
+
+# %%
+result["report_refresh"] = refresh_reporting_model()
+result["status"] = "published"
 notebookutils.fs.put(f"Files/test_results/gold_{run_id}.json", json.dumps(result, indent=2), True)
 print(json.dumps(result, indent=2))
 notebookutils.notebook.exit(json.dumps(result))

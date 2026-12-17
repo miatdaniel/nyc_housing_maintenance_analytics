@@ -9,9 +9,16 @@ CREATE TABLE dbo.dimension_building (
     building_type varchar(200) NULL,
     residential_units bigint NULL,
     source_record_status varchar(40) NULL,
+    building_record_source varchar(30) NOT NULL,
     source_updated_at datetime2(6) NOT NULL,
     row_hash varchar(64) NOT NULL
 );
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.columns
+    WHERE object_id = OBJECT_ID('dbo.dimension_building') AND name = 'building_record_source'
+)
+    ALTER TABLE dbo.dimension_building ADD building_record_source varchar(30) NULL;
 
 IF OBJECT_ID('dbo.fact_violation', 'U') IS NULL
 CREATE TABLE dbo.fact_violation (
@@ -78,7 +85,36 @@ CREATE TABLE dbo.alert_test_values (
     test_budget decimal(18,2) NOT NULL,
     test_spend decimal(18,2) NOT NULL,
     threshold_percent decimal(5,2) NOT NULL,
-    is_test bit NOT NULL
+    is_test bit NOT NULL,
+    test_forecast decimal(18,2) NULL
+);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.columns
+    WHERE object_id=OBJECT_ID('dbo.alert_test_values') AND name='test_forecast'
+)
+    ALTER TABLE dbo.alert_test_values ADD test_forecast decimal(18,2) NULL;
+
+IF OBJECT_ID('dbo.cost_history', 'U') IS NULL
+CREATE TABLE dbo.cost_history (
+    observed_at datetime2(6) NOT NULL,
+    period_start date NOT NULL,
+    actual_cost decimal(18,6) NOT NULL,
+    forecast_cost decimal(18,6) NULL,
+    currency varchar(10) NOT NULL,
+    scope_label varchar(100) NOT NULL,
+    source_status varchar(40) NOT NULL
+);
+
+IF OBJECT_ID('dbo.pipeline_health', 'U') IS NULL
+CREATE TABLE dbo.pipeline_health (
+    observed_at datetime2(6) NOT NULL,
+    pipeline_status varchar(40) NOT NULL,
+    started_at datetime2(6) NULL,
+    ended_at datetime2(6) NULL,
+    last_publication_at datetime2(6) NULL,
+    unresolved_quality_rows bigint NOT NULL,
+    health_status varchar(40) NOT NULL
 );
 GO
 

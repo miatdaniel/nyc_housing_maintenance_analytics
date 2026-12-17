@@ -14,12 +14,17 @@ The project follows clear, testable controls rather than treating a document as 
 | Recovery | Retained baseline and daily change files support replay; Git is not a data backup |
 | Minimum access | Project-scoped permissions and supported identity-based connections |
 | Public-repository safety | No credentials, private deployment state, operational datasets, or sensitive outputs |
+| Notification privacy | Recipient and sender addresses stay in private runtime configuration, never project documentation, public code, examples, or screenshots |
 | Clear business definitions | Source classes and recorded statuses retain their documented meaning |
 | Governed changes | Development/test checks and reviewed Fabric releases |
 
 Original source files remain available for the project's lifetime. Rejected-record and operational-log retention require an explicit policy before automated cleanup; the project does not silently delete evidence.
 
 Fabric lineage covers supported item relationships. The architecture and notebook notes explain connections that the service does not capture.
+
+Capacity billing is private operational data. Public portfolio previews exclude the spending page. No report access is granted to other people without reviewing source permissions and the operational data in the shared model.
+
+Notifications are disabled by default. A delivery test requires explicit approval and records a private one-time send state. Routine development/test runs do not send messages.
 
 ## Writing convention
 

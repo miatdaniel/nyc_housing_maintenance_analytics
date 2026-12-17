@@ -33,7 +33,7 @@ if ($matches.Count -eq 0) {
 } else { $item = $matches[0] }
 $target | Add-Member -NotePropertyName monitoring_housing -NotePropertyValue $item.id -Force
 $state | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $StatePath -Encoding utf8
-Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/monitoringItems/$($item.id)/enableDataCollection" -SubscriptionId $SubscriptionId | Out-Null
+Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/monitoringItems/$($item.id)/enableDataCollection" -SubscriptionId $SubscriptionId -NoResult | Out-Null
 $verified = Invoke-FabricRequest -Path "workspaces/$($target.workspace_id)/monitoringItems/$($item.id)" -SubscriptionId $SubscriptionId
 if ($verified.properties.dataCollectionState -ne 'Enabled') { throw 'Monitoring exists but data collection is not enabled.' }
 Write-Output ('Monitoring data collection verified: ' + $Environment)

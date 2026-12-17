@@ -22,12 +22,13 @@ function Invoke-FabricRequest {
         [ValidateSet('GET','POST','PATCH','DELETE')][string]$Method = 'GET',
         [object]$Body,
         [Parameter(Mandatory)][string]$SubscriptionId,
-        [switch]$NoWait
+        [switch]$NoWait,
+        [switch]$NoResult
     )
 
     if ($script:FabricTokenExpires -lt [DateTimeOffset]::UtcNow.AddMinutes(5)) {
         $tokenJson = & az account get-access-token --subscription $SubscriptionId --resource 'https://api.fabric.microsoft.com' --output json
-        if ($LASTEXITCODE -ne 0) { throw 'Fabric authentication fails. Sign in with the approved project account.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Fabric token acquisition fails. Inspect the preceding account or connectivity error before retrying.' }
         $token = $tokenJson | ConvertFrom-Json
         $script:FabricToken = $token.accessToken
         $script:FabricTokenExpires = [DateTimeOffset]::FromUnixTimeSeconds([long]$token.expires_on)
@@ -55,6 +56,7 @@ function Invoke-FabricRequest {
             if ($operation.status -eq 'Failed') { throw ('Fabric operation fails: ' + ($operation.error | ConvertTo-Json -Depth 15 -Compress)) }
             if ([DateTimeOffset]::UtcNow -gt $deadline) { throw ('Fabric operation exceeds the wait limit. Inspect: ' + $location) }
         } while ($operation.status -ne 'Succeeded')
+        if ($NoResult) { return $operation }
         $response = Invoke-WebRequest -Uri ($location.TrimEnd('/') + '/result') -Headers $arguments.Headers -TimeoutSec 120
     }
     if ($NoWait) {

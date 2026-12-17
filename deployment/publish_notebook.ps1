@@ -74,7 +74,7 @@ if ($matches.Count -eq 0) {
     }
 } else {
     $item = $matches[0]
-    Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/notebooks/$($item.id)/updateDefinition" -SubscriptionId $SubscriptionId -Body @{ definition = $definition } | Out-Null
+    Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/notebooks/$($item.id)/updateDefinition" -SubscriptionId $SubscriptionId -Body @{ definition = $definition } -NoResult | Out-Null
     Invoke-FabricRequest -Method PATCH -Path "workspaces/$($target.workspace_id)/notebooks/$($item.id)" -SubscriptionId $SubscriptionId -Body @{ description = $Description } | Out-Null
 }
 $target | Add-Member -NotePropertyName $Name -NotePropertyValue $item.id -Force

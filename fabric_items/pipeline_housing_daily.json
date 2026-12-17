@@ -38,7 +38,7 @@
       },
       {
         "name": "publish_housing_records",
-        "description": "Reconciles Silver records and publishes Warehouse data and its checkpoint in one checked transaction.",
+        "description": "Publishes reconciled Warehouse data and its checkpoint, then waits for a successful Power BI refresh.",
         "type": "TridentNotebook",
         "dependsOn": [
           {

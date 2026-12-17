@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory)][string]$SubscriptionId,
     [Parameter(Mandatory)][string]$StatePath,
     [ValidateSet('dev','test','prod')][string]$Environment = 'dev',
-    [string[]]$Files
+    [string[]]$Files,
+    [string]$Query,
+    [string]$DatabaseName = 'warehouse_housing_gold'
 )
 
 . "$PSScriptRoot\fabric_api.ps1"
@@ -17,11 +19,28 @@ $warehouse = Invoke-FabricRequest -Path "workspaces/$($target.workspace_id)/ware
 $accessToken = & az account get-access-token --subscription $SubscriptionId --resource 'https://database.windows.net/' --query accessToken --output tsv
 if ($LASTEXITCODE -ne 0) { throw 'Warehouse token acquisition fails.' }
 $connection = [System.Data.SqlClient.SqlConnection]::new(
-    "Server=tcp:$($warehouse.properties.connectionString),1433;Database=warehouse_housing_gold;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;"
+    "Server=tcp:$($warehouse.properties.connectionString),1433;Database=$DatabaseName;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;"
 )
 $connection.AccessToken = $accessToken
 try {
     $connection.Open()
+    if ($Query) {
+        $command = $connection.CreateCommand()
+        $command.CommandTimeout = 180
+        $command.CommandText = $Query
+        $reader = $command.ExecuteReader()
+        $rows = [Collections.Generic.List[object]]::new()
+        while ($reader.Read()) {
+            $row = [ordered]@{}
+            for ($index=0; $index -lt $reader.FieldCount; $index++) {
+                $row[$reader.GetName($index)] = if ($reader.IsDBNull($index)) { $null } else { $reader.GetValue($index) }
+            }
+            $rows.Add($row)
+        }
+        $reader.Close()
+        $command.Dispose()
+        ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 20
+    }
     foreach ($file in $Files) {
         $sql = Get-Content -LiteralPath $file -Raw
         foreach ($batch in [regex]::Split($sql, '(?im)^\s*GO\s*$')) {

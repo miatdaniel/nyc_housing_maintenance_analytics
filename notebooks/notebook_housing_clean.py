@@ -8,6 +8,7 @@
 settings_json = ""
 run_id = ""
 run_mode = "load"
+replay_run_id = ""
 
 # %% [markdown]
 # ## Read the run settings
@@ -37,8 +38,10 @@ if not required_settings.issubset(settings):
     raise ValueError("The environment settings are incomplete.")
 if int(settings["borough_id"]) not in range(1, 6):
     raise ValueError("The borough must use an official NYC borough identifier.")
-if run_mode not in {"load", "test"}:
-    raise ValueError("The run mode must be load or test.")
+if run_mode not in {"load", "test", "replay"}:
+    raise ValueError("The run mode must be load, test, or replay.")
+if run_mode == "replay":
+    replay_run_id = str(uuid.UUID(replay_run_id))
 run_id = str(uuid.UUID(run_id)) if run_id else str(uuid.uuid4())
 started_at = datetime.now(timezone.utc)
 observation_date = started_at.date().isoformat()
@@ -84,6 +87,14 @@ def source_schema(source_name):
     return T.StructType([T.StructField(name, T.StringType(), True) for name in fields])
 
 
+def add_business_hash(frame):
+    columns = sorted(
+        name for name in frame.columns
+        if not name.startswith("_") and name not in {"failure_reason", "source_updated_at", "row_hash"}
+    )
+    return frame.withColumn("row_hash", F.sha2(F.to_json(F.struct(*columns)), 256))
+
+
 def prepare_records(raw, source_name):
     raw = raw.withColumn("_raw_record", F.to_json(F.struct(*raw.columns)))
     raw = raw.withColumn("_source_time", F.col("source_updated_at"))
@@ -104,6 +115,7 @@ def prepare_records(raw, source_name):
             F.trim("dobbuildingclass").alias("building_type"),
             F.expr("try_cast(legalclassa as bigint)").alias("residential_units"),
             F.lower(F.trim("recordstatus")).alias("source_record_status"),
+            F.lit("building dataset").alias("building_record_source"),
             F.col("legalclassa").alias("_units_text"),
         )
         key = "building_id"
@@ -150,11 +162,7 @@ def prepare_records(raw, source_name):
     checked = checked.withColumn(
         "failure_reason", F.concat_ws(" ", *[F.when(condition, message) for condition, message in checks])
     )
-    business_columns = [
-        name for name in checked.columns
-        if not name.startswith("_") and name not in {"failure_reason", "source_updated_at"}
-    ]
-    checked = checked.withColumn("row_hash", F.sha2(F.to_json(F.struct(*business_columns)), 256))
+    checked = add_business_hash(checked)
     duplicate_keys = checked.groupBy(key).count().where(F.col("count") > 1).select(key)
     checked = checked.join(duplicate_keys.withColumn("_duplicate", F.lit(True)), key, "left")
     checked = checked.withColumn(
@@ -171,11 +179,13 @@ def prepare_records(raw, source_name):
         "failure_reason",
         F.current_timestamp().alias("rejected_at"),
         F.lit("awaiting_review").alias("review_status"),
+        F.lit(None).cast("string").alias("resolution_note"),
+        F.lit(None).cast("string").alias("resolution_run_id"),
     )
     if source_name == "buildings":
         columns = [
             "building_id", "borough", "house_number", "street_name", "postal_code",
-            "building_type", "residential_units", "source_record_status", "source_updated_at", "row_hash",
+            "building_type", "residential_units", "source_record_status", "building_record_source", "source_updated_at", "row_hash",
         ]
     else:
         columns = [
@@ -189,13 +199,20 @@ def merge_silver(frame, table_name, key):
     if not spark.catalog.tableExists(table_name):
         frame.write.format("delta").mode("errorifexists").saveAsTable(table_name)
     else:
+        condition = (
+            "source.source_updated_at >= target.source_updated_at AND "
+            "(source.row_hash <> target.row_hash OR source.source_updated_at <> target.source_updated_at)"
+        )
+        if table_name == "silver_building":
+            condition = (
+                "(source.building_record_source = 'building dataset' AND "
+                "target.building_record_source = 'violation dataset') OR "
+                "(source.building_record_source = target.building_record_source AND (" + condition + "))"
+            )
         (
             DeltaTable.forName(spark, table_name).alias("target")
             .merge(frame.alias("source"), f"target.{key} = source.{key}")
-            .whenMatchedUpdateAll(
-                condition="source.source_updated_at >= target.source_updated_at AND "
-                "(source.row_hash <> target.row_hash OR source.source_updated_at <> target.source_updated_at)"
-            )
+            .whenMatchedUpdateAll(condition=condition)
             .whenNotMatchedInsertAll()
             .execute()
         )
@@ -271,6 +288,8 @@ checkpoints = {
     row["source_name"]: row["source_updated_at"].replace(tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     for row in spark.read.synapsesql("warehouse_housing_gold.dbo.load_checkpoint").collect()
 }
+if run_mode == "replay" and checkpoints:
+    raise ValueError("Raw baseline replay requires an empty Warehouse checkpoint. Use the retained accepted batch for a later Gold retry.")
 manifest = {
     "run_id": run_id, "started_at": started_at.isoformat(),
     "observation_date": observation_date, "borough_id": int(settings["borough_id"]), "sources": {},
@@ -284,8 +303,14 @@ for source_name, spec in source_specs.items():
     if missing:
         raise ValueError(f"{source_name}: required source columns are unavailable: {sorted(missing)}")
     scope_filter = f"boroid={int(settings['borough_id'])}"
-    _, latest = read_source(dataset_id, {"$select": "max(:updated_at) as latest_update", "$where": scope_filter})
-    upper = latest[0].get("latest_update")
+    if run_mode == "replay":
+        raw_folder = f"{bronze}/raw_{source_name}/{replay_run_id}"
+        retained = spark.read.schema(source_schema(source_name)).option("multiLine", True).json(raw_folder + "/page_*.json")
+        retained_summary = retained.agg(F.count("*").alias("records"), F.max("source_updated_at").alias("upper")).first()
+        upper = retained_summary["upper"]
+    else:
+        _, latest = read_source(dataset_id, {"$select": "max(:updated_at) as latest_update", "$where": scope_filter})
+        upper = latest[0].get("latest_update")
     if not upper:
         raise ValueError(f"{source_name}: no source update timestamp exists in the selected scope.")
     lower = checkpoints.get(source_name, "1970-01-01T00:00:00.000Z")
@@ -294,20 +319,26 @@ for source_name, spec in source_specs.items():
     window = f"{scope_filter} AND :updated_at >= '{lower}' AND :updated_at <= '{upper}'"
     _, total = read_source(dataset_id, {"$select": "count(*) as record_count", "$where": window})
     expected_count = int(total[0]["record_count"])
-    raw_folder = f"{bronze}/raw_{source_name}/{run_id}"
-    notebookutils.fs.mkdirs(raw_folder)
+    if run_mode != "replay":
+        raw_folder = f"{bronze}/raw_{source_name}/{run_id}"
+        notebookutils.fs.mkdirs(raw_folder)
     selected = ":updated_at as source_updated_at," + ",".join(spec["columns"])
-    received = 0
+    received = int(retained_summary["records"]) if run_mode == "replay" else 0
     page_size = 5000
-    for offset in range(0, expected_count, page_size):
+    last_key = 0
+    for offset in ([] if run_mode == "replay" else range(0, expected_count, page_size)):
         response, records = read_source(dataset_id, {
-            "$select": selected, "$where": window, "$order": f":updated_at,{spec['key']}",
-            "$limit": page_size, "$offset": offset,
+            "$select": selected, "$where": window + f" AND {spec['key']} > {last_key}",
+            "$order": spec["key"], "$limit": page_size,
         })
         if not records:
             raise ValueError(f"{source_name}: the source ends before the expected record count.")
         notebookutils.fs.put(f"{raw_folder}/page_{offset:09d}.json", response.text, False)
         received += len(records)
+        next_key = int(records[-1][spec["key"]])
+        if next_key <= last_key:
+            raise ValueError(f"{source_name}: the source page does not advance its record identifier.")
+        last_key = next_key
         time.sleep(0.25)
     revision_after, _ = source_metadata(dataset_id)
     if received != expected_count or revision_before != revision_after:
@@ -315,8 +346,10 @@ for source_name, spec in source_specs.items():
     manifest["sources"][source_name] = {
         "lower": lower, "upper": upper, "expected_count": expected_count,
         "received_count": received, "source_revision": revision_after, "raw_folder": raw_folder,
+        "replay_from_run": replay_run_id if run_mode == "replay" else None,
     }
     print(f"{source_name}: {received} source records preserved; revision and count checks pass.")
+notebookutils.fs.put(f"{run_folder}/extraction.json", json.dumps(manifest, indent=2), False)
 
 # %% [markdown]
 # ## Prepare Silver data and keep rejected records
@@ -343,16 +376,103 @@ for source_name, spec in source_specs.items():
         raise ValueError(f"{source_name}: {rejected_count} records require review in data_quality_rejected_rows.")
     candidate_path = f"{run_folder}/candidate_{source_name}"
     accepted.write.format("delta").mode("errorifexists").save(candidate_path)
+    if source_name == "buildings" and spark.catalog.tableExists(spec["table"]):
+        if "building_record_source" not in spark.table(spec["table"]).columns:
+            spark.sql("ALTER TABLE silver_building ADD COLUMNS (building_record_source STRING)")
+            DeltaTable.forName(spark, spec["table"]).update(
+                condition=F.col("building_record_source").isNull(),
+                set={"building_record_source": F.lit("building dataset")},
+            )
     merge_silver(accepted, spec["table"], "building_id" if source_name == "buildings" else "violation_id")
     source_info["accepted_count"] = accepted_count
+    source_info["candidate_count"] = accepted_count
     source_info["candidate_path"] = candidate_path
 
-orphan_count = (
+missing_ids = (
     spark.table("silver_violation").select("building_id").distinct()
-    .join(spark.table("silver_building").select("building_id"), "building_id", "left_anti").count()
+    .join(spark.table("silver_building").select("building_id"), "building_id", "left_anti")
 )
-if orphan_count:
-    raise ValueError(f"{orphan_count} violation building identifiers have no matching source building. Review the source relationship.")
+changed_ids = spark.read.format("delta").load(manifest["sources"]["violations"]["candidate_path"]).select("building_id").distinct()
+reference_ids = (
+    spark.table("silver_building").where(F.col("building_record_source") == "violation dataset")
+    .select("building_id").join(changed_ids, "building_id", "inner").union(missing_ids).distinct()
+)
+reference_keys = [row["building_id"] for row in reference_ids.limit(1001).collect()]
+if len(reference_keys) > 1000:
+    raise ValueError("More than 1,000 building references need review; no automatic large reference repair runs.")
+
+# %% [markdown]
+# ## Resolve only verified source coverage gaps
+# Some official violations refer to IDs absent from the building dataset.
+# The approved rule uses an address only when the official violation records agree
+# on one address for that exact ID. Missing building details remain unknown, and the
+# original relationship issue remains in the quality-review table.
+
+# %%
+if reference_keys:
+    affected = raw.withColumn("building_id", F.expr("try_cast(buildingid as bigint)")).join(missing_ids, "building_id", "inner")
+    reference_rejections = affected.select(
+        F.lit(run_id).alias("run_id"), F.lit("violations").alias("source_name"),
+        F.col("violationid").alias("source_key"),
+        F.to_json(F.struct(*[F.col(name) for name in source_schema("violations").fieldNames()])).alias("raw_record"),
+        F.lit("The official building dataset has no matching building identifier.").alias("failure_reason"),
+        F.current_timestamp().alias("rejected_at"), F.lit("awaiting_review").alias("review_status"),
+        F.lit(None).cast("string").alias("resolution_note"), F.lit(None).cast("string").alias("resolution_run_id"),
+    )
+    reference_rejections.write.format("delta").mode("append").saveAsTable("data_quality_rejected_rows")
+    reference_select = (
+        "buildingid,boro,housenumber,streetname,zip,count(*) as reference_count,"
+        "max(:updated_at) as source_updated_at"
+    )
+    upper = manifest["sources"]["violations"]["upper"]
+    reference_filter = (
+        f"boroid={int(settings['borough_id'])} AND buildingid in ({','.join(str(key) for key in reference_keys)}) "
+        f"AND :updated_at <= '{upper}'"
+    )
+    response, addresses = read_source("wvxf-dwi5", {
+        "$select": reference_select, "$where": reference_filter,
+        "$group": "buildingid,boro,housenumber,streetname,zip", "$limit": 5000,
+    })
+    notebookutils.fs.mkdirs(f"{bronze}/reference_addresses/{run_id}")
+    notebookutils.fs.put(f"{bronze}/reference_addresses/{run_id}/response.json", response.text, False)
+    address_ids = [int(row["buildingid"]) for row in addresses]
+    if len(address_ids) != len(set(address_ids)) or set(address_ids) != set(reference_keys):
+        raise ValueError("The official violation addresses are missing or inconsistent for a building identifier.")
+    expected_references = {
+        row["building_id"]: row["count"] for row in
+        spark.table("silver_violation").join(reference_ids, "building_id", "inner").groupBy("building_id").count().collect()
+    }
+    if any(int(row["reference_count"]) != expected_references[int(row["buildingid"])] for row in addresses):
+        raise ValueError("The official address references do not reconcile to the retained violation records.")
+    if any(not row.get("housenumber") or not row.get("streetname") for row in addresses):
+        raise ValueError("A referenced building has no complete official address for review.")
+    reference_rows = [{
+        **row, "boroid": str(settings["borough_id"]), "dobbuildingclass": None,
+        "legalclassa": None, "recordstatus": None,
+    } for row in addresses]
+    enriched, reference_errors = prepare_records(
+        spark.createDataFrame(reference_rows, source_schema("buildings")), "buildings"
+    )
+    if reference_errors.limit(1).count():
+        reference_errors.write.format("delta").mode("append").saveAsTable("data_quality_rejected_rows")
+        raise ValueError("The reference address fails the same building validation rules.")
+    enriched = add_business_hash(enriched.withColumn("building_record_source", F.lit("violation dataset")))
+    merge_silver(enriched, "silver_building", "building_id")
+    building_info = manifest["sources"]["buildings"]
+    original_candidate = spark.read.format("delta").load(building_info["candidate_path"])
+    combined_path = f"{run_folder}/candidate_buildings_with_references"
+    original_candidate.unionByName(enriched).write.format("delta").mode("errorifexists").save(combined_path)
+    building_info["candidate_path"] = combined_path
+    building_info["candidate_count"] += len(reference_keys)
+    building_info["verified_reference_buildings"] = len(reference_keys)
+    DeltaTable.forName(spark, "data_quality_rejected_rows").update(
+        condition=F.col("run_id") == run_id,
+        set={
+            "review_status": F.lit("resolved_with_source_address"),
+            "resolution_note": F.lit("One official violation address matches the exact building ID. Building master details remain unknown."),
+            "resolution_run_id": F.lit(run_id),
+        },
+    )
 
 manifest["status"] = "silver_validated"
 notebookutils.fs.put(f"{run_folder}/manifest.json", json.dumps(manifest, indent=2), False)

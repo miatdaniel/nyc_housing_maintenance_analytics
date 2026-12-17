@@ -1,0 +1,81 @@
+{
+  "properties": {
+    "description": "Independently checks the housing pipeline, unresolved quality records, actual capacity costs and the provider forecast.",
+    "concurrency": 1,
+    "parameters": {
+      "billing_relative_base": {"type": "String", "defaultValue": "__billing_relative_base__"},
+      "billing_dataset_json": {"type": "String", "defaultValue": "__billing_dataset_json__"}
+    },
+    "activities": [
+      {
+        "name": "read_actual_capacity_cost",
+        "description": "Reads the provider's month-to-date costs for the approved capacity through a separate authorized connection.",
+        "type": "WebActivity",
+        "dependsOn": [],
+        "policy": {"timeout": "0.00:05:00", "retry": 2, "retryIntervalInSeconds": 30, "secureInput": true, "secureOutput": true},
+        "externalReferences": {"connection": "__billing_connection_id__"},
+        "typeProperties": {
+          "method": "POST",
+          "relativeUrl": {"type": "Expression", "value": "@concat(pipeline().parameters.billing_relative_base, '/query?api-version=2025-03-01')"},
+          "headers": {"Content-Type": "application/json"},
+          "body": {"type": "Expression", "value": "@concat('{\"type\":\"ActualCost\",\"timeframe\":\"MonthToDate\",\"dataset\":', pipeline().parameters.billing_dataset_json, '}')"},
+          "httpRequestTimeout": "00:02:00",
+          "turnOffAsync": true
+        }
+      },
+      {
+        "name": "read_capacity_forecast",
+        "description": "Reads the provider's complete current-month forecast including actual charges, without exposing connection tokens to notebook code.",
+        "type": "WebActivity",
+        "dependsOn": [],
+        "policy": {"timeout": "0.00:05:00", "retry": 2, "retryIntervalInSeconds": 30, "secureInput": true, "secureOutput": true},
+        "externalReferences": {"connection": "__billing_connection_id__"},
+        "typeProperties": {
+          "method": "POST",
+          "relativeUrl": {"type": "Expression", "value": "@concat(pipeline().parameters.billing_relative_base, '/forecast?api-version=2025-03-01')"},
+          "headers": {"Content-Type": "application/json"},
+          "body": {"type": "Expression", "value": "@concat('{\"type\":\"ActualCost\",\"timeframe\":\"Custom\",\"includeActualCost\":true,\"dataset\":', pipeline().parameters.billing_dataset_json, ',\"timePeriod\":{\"from\":\"', formatDateTime(startOfMonth(utcNow()),'yyyy-MM-ddTHH:mm:ssZ'), '\",\"to\":\"', formatDateTime(addSeconds(addToTime(startOfMonth(utcNow()),1,'Month'),-1),'yyyy-MM-ddTHH:mm:ssZ'), '\"}}')"},
+          "httpRequestTimeout": "00:02:00",
+          "turnOffAsync": true
+        }
+      },
+      {
+        "name": "check_housing_health",
+        "description": "Records the latest project health and private capacity spending, then refreshes the operational report.",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {"activity": "read_actual_capacity_cost", "dependencyConditions": ["Completed"]},
+          {"activity": "read_capacity_forecast", "dependencyConditions": ["Completed"]}
+        ],
+        "policy": {
+          "timeout": "0.00:45:00",
+          "retry": 0,
+          "secureInput": true,
+          "secureOutput": true
+        },
+        "typeProperties": {
+          "workspaceId": "__workspace_id__",
+          "notebookId": "__monitor_notebook_id__",
+          "parameters": {
+            "settings_json": {
+              "value": "__settings_json__",
+              "type": "string"
+            },
+            "run_mode": {
+              "value": "monitor",
+              "type": "string"
+            },
+            "actual_cost_json": {
+              "value": {"type": "Expression", "value": "@if(equals(activity('read_actual_capacity_cost').Status,'Succeeded'), string(activity('read_actual_capacity_cost').output), '')"},
+              "type": "string"
+            },
+            "forecast_cost_json": {
+              "value": {"type": "Expression", "value": "@if(equals(activity('read_capacity_forecast').Status,'Succeeded'), string(activity('read_capacity_forecast').output), '')"},
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

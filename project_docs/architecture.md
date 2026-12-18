@@ -1,6 +1,6 @@
 # Architecture
 
-Status: implementation in progress. [Test results](test_results.md) distinguish verified behavior from pending work.
+Status: the core solution is validated through production for manual operation. [Test results](test_results.md) distinguish verified behavior from deferred operational features.
 
 ## Environments
 
@@ -62,7 +62,7 @@ Native pipeline health-agent and alert configuration remain subject to actual te
 
 ## Independent monitoring and privacy
 
-The planned independent check runs at 03:00 UTC, after the planned 02:00 UTC daily load. Both production schedules remain gated by release approval and runtime evidence.
+The agreed recurring times are 02:00 UTC for the daily load and 03:00 UTC for independent monitoring. The approved production operating mode is release-only: both schedules remain off. Manual production loading and monitoring pass.
 
 Health-only mode needs no additional connection. It records the daily job state, checks the last committed load against the 02:00 UTC publication window and counts unresolved quality records. The pipeline exposes `HOUSING_HEALTH_CHECK_FAILED` when the check needs attention. Native scheduled-run failure notifications remain a separate configuration and verification step.
 

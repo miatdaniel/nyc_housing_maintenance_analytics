@@ -1,6 +1,6 @@
 # Operations and recovery
 
-Status: implementation in progress. Do not enable a production schedule before the documented checks and release approval.
+Status: production loading, integrity, health and reporting are validated. The approved release-only mode leaves all production schedules off. Enabling recurring execution requires a new explicit decision.
 
 ## Normal operation
 
@@ -16,6 +16,27 @@ Development and test have no standing schedules. A bounded testing proof uses on
 4. Run independent monitoring and review its latest health observation.
 
 Do not assume missed schedules replay automatically. The source checkpoint retrieves changes since the last committed load; it does not invent daily observations for dates when the project does not run. Existing Azure VMs are not dependencies of this implementation.
+
+## Manual production operation
+
+The approved release-only mode leaves schedules off. Run the business load first, then its independent check:
+
+```powershell
+.\deployment\run_pipeline.ps1 -SubscriptionId $subscription -StatePath $statePath -Environment prod -Kind daily
+.\deployment\run_pipeline.ps1 -SubscriptionId $subscription -StatePath $statePath -Environment prod -Kind monitor
+```
+
+Set the subscription, state path and project-specific Azure CLI configuration from private runtime settings. Do not copy their real values or sign-in cache into the portfolio repository.
+
+The daily command waits for the real cloud outcome, including report refresh. The monitor independently checks the committed publication and quality-review state. A successful command is not permission to enable a schedule.
+
+## Release controls
+
+Use the native release helper to promote checked definitions from development to testing. Verify the environment bindings, data checks, reporting and scheduled testing proof before requesting production approval.
+
+Production promotion requires the explicit `-ApproveProduction` switch. Definitions and reference labels move through the release; housing facts and raw responses do not. Production establishes its own checked baseline and observations.
+
+Releasing a definition does not change schedules. Keep the approved release mode visible in the handover, and configure recurring execution separately only after explicit approval.
 
 ## Failed source or quality check
 
@@ -62,7 +83,7 @@ Use the pipeline scheduler's built-in failure notifications for the production d
 
 Configure approved recipients in Fabric's scheduler or Monitor hub when enabling production schedules. Keep recipient details out of source control. Native failure notifications apply to scheduled runs, not manual runs; verify a controlled scheduled failure and receipt before marking delivery complete.
 
-The current release has no enabled production schedule or configured delivery proof. Pipeline failure records and operational report status remain visible separately.
+The current release has no enabled production schedule or configured delivery proof. Pipeline failure records and operational report status remain visible separately. Do not describe the tested failure condition as a delivered alert.
 
 Reference: [Fabric job alerts](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub-alerts).
 
@@ -99,3 +120,5 @@ Supply the saved connection ID to the monitoring publisher to select billing mod
 The independent pipeline retrieves actual costs and forecasts before running the monitor. Even when a billing Web activity fails, the monitor records and refreshes daily-pipeline health before reporting the missing billing response explicitly. It does not replace missing costs with zero.
 
 Billing authorization does not block the core data or health-monitoring release. Previously retrieved costs remain dated observations, not proof of a fresh billing load. The full automatic billing route and 03:00 UTC schedule still require their own verified run; the manual real-API test does not substitute for that check.
+
+Production does not inherit development billing observations or budget-test rows. Until separately configured, those production pages have no observation to display; blank values are not zero costs. Business records and monitoring use production's own checked data.

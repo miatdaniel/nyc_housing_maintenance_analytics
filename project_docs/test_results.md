@@ -1,6 +1,6 @@
 # Test results
 
-Status: implementation in progress.
+Status: core development, testing and production validation passes. Production is approved for manual operation only; schedules and deferred features are identified separately.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -12,14 +12,14 @@ Status: implementation in progress.
 | Encrypted Warehouse connection | Passed | The intended development database returns the SQL connection check |
 | Focused PySpark quality rules | Passed: 5 cases | Valid row with optional missing dates; invalid building ID; unknown status; invalid date; duplicate identifier |
 | Warehouse schema and initial procedure | Passed | SQL definitions deploy after removing an unsupported setting |
-| Native release stages | Passed: dev-to-test promotion | Target notebook, pipeline and model bindings pass; production promotion is pending |
+| Native release stages | Passed: dev to test to production | Notebook, pipeline, Lakehouse, Warehouse and reporting bindings pass in each target |
 | Complete operational release | Passed: 11 dev-to-test items | Health monitoring, all notebook attachments and both pipelines' environment bindings pass |
 | Native scheduled execution | Passed in testing | A new run reports `invokeType=Scheduled` and completes in approximately 5 minutes 3 seconds; its exact temporary UTC schedule is removed |
 | Reporting semantic model | Passed: SQL and DAX reconciliation | Three business measures match the development Warehouse |
 | Native monitoring data collection | Blocked by tenant setting | Agent work is deferred; no tenant setting changes |
 | Full development daily pipeline | Passed | Preparation, checked Warehouse publication and report refresh complete in approximately 4 minutes 16 seconds |
 | Full independent testing load | Passed | Fresh API baseline through the testing report completes in approximately 20 minutes 34 seconds |
-| Rendered overview cards | Passed | The exported PDF displays 71,658, 8,976 and 6,560 beside their exact card titles |
+| Rendered production overview cards | Passed | The exported PDF displays 71,584, 8,959 and 6,562 beside their exact card titles; SQL and DAX match |
 | Complete report rendering | Passed: all 7 pages | Overview, building detail, observed history, load health, independent checks, private recorded billing and labelled budget tests render |
 | Report-only recovery | Passed | Cloud refresh completes in approximately 32 seconds; exit result confirms the Warehouse load is not repeated |
 | Monitoring rules | Passed: 9 focused cases | Budget/forecast boundaries, invalid inputs, billing currencies/credits, the 03:00 UTC freshness boundary and failed/incomplete publications |
@@ -28,8 +28,10 @@ Status: implementation in progress.
 | Native HTTP connection and output shape | Passed | `WebForPipeline` reads official public metadata; a following activity verifies the JSON root; temporary test resources are removed |
 | Real billing persistence | Passed: authenticated API test | Fresh actual/forecast responses produce one Warehouse billing observation and a completed report refresh; financial amounts stay private |
 | Native automated billing connection | Pending | Separate connection authorization and native pipeline integration remain separate from the manual API test |
-| Native scheduled-run alerts | Pending | Configure with production schedules and verify a controlled scheduled failure |
-| Production schedules | Not enabled | Production approval and remaining operational checks are required |
+| Native scheduled-run alert delivery | Not configured | A tested failure is not delivery proof; configure and verify delivery only with separately approved schedules |
+| Production schedules | Intentionally off | Release-only approval; all three production notebooks and both pipelines have zero enabled schedules |
+| Independent production baseline | Passed | Production loads its own official source records; full daily pipeline completes in approximately 10 minutes 55 seconds |
+| Production integrity and health | Passed | Gold integrity checks pass; independent monitoring completes and the rendered report shows healthy with zero pending quality records |
 
 ## Verified development publication
 
@@ -59,7 +61,7 @@ Status: implementation in progress.
 - Throwing the deliberate 85 percent failure inside Spark produces a generic session-cancellation reason. The corrected test pipeline verifies a successful 84.99 percent case and the exact named failures at 85 percent actual and forecast.
 - No budget-test pipeline contains a message activity. No test changes an Azure budget or housing business records.
 
-Notification delivery, complete scheduled execution, the remaining report pages, production release and native agent diagnosis remain separate checks.
+These checks do not prove native notification delivery, unattended billing or agent diagnosis. Later sections record the separately executed release, rendering and scheduler checks.
 
 No example counts or planned tests represent executed processing results.
 
@@ -93,3 +95,17 @@ No example counts or planned tests represent executed processing results.
 - The testing independent health pipeline completes, and the model displays `healthy`.
 - Testing SQL and reporting reconcile: 194,362 total violations, 71,584 open violations, 8,959 open class-C violations and 6,562 affected buildings.
 - Current Gold integrity checks pass in both development and testing: identifiers, references, provenance, daily balances and the two source checkpoints.
+
+## Validated production release
+
+18 December 2026:
+
+- The user approves production promotion and validation only, with schedules off.
+- Native test-to-production promotion and all environment bindings pass.
+- Production downloads its own official source baseline and completes the full daily pipeline from 08:19:45 to 08:30:39 UTC, including checked Warehouse publication and report refresh.
+- Gold contains 194,362 violations, including 71,584 open violations and 8,959 open class-C violations across 6,562 affected buildings.
+- Current Gold integrity checks pass. Production's observed history starts with its own 18 December baseline; development and testing facts are not copied.
+- Independent production monitoring completes from 08:31:09 to 08:33:10 UTC.
+- Production SQL, DAX and the exact rendered overview cards reconcile. The rendered health page displays `healthy` and zero quality records awaiting review.
+- All three production notebooks and both production pipelines have zero enabled schedules.
+- Optional billing automation, native notification delivery and the deferred agent are not part of this verified manual operating mode.

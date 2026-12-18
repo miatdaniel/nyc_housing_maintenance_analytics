@@ -112,6 +112,7 @@ $detailVisuals = @(
     (New-ReportVisual -Name 'table_violation_detail' -Type 'tableEx' -Title 'Official findings: a recorded closure does not confirm a physical repair' -X 30 -Y 190 -Width 1220 -Height 460 -QueryState @{
         Values=@{projections=@(
             (New-Projection 'dimension_building' 'house_number' 'Number'),
+            (New-Projection 'dimension_building' 'street_name' 'Street'),
             (New-Projection 'fact_violation' 'violation_id' 'Violation identifier'),
             (New-Projection 'fact_violation' 'source_class' 'Class'),
             (New-Projection 'fact_violation' 'record_status' 'Status'),
@@ -191,8 +192,8 @@ $costVisuals = @(
     })
 )
 $healthVisuals = @(
-    (New-ReportVisual -Name 'card_pipeline_status' -Type 'card' -Title 'Latest observed pipeline status' -X 30 -Y 30 -Width 590 -Height 150 -QueryState @{
-        Values=@{projections=@((New-Projection 'pipeline_health' 'latest_pipeline_status' 'Pipeline status' -Measure))}
+    (New-ReportVisual -Name 'card_pipeline_status' -Type 'card' -Title 'Latest project health' -X 30 -Y 30 -Width 590 -Height 150 -QueryState @{
+        Values=@{projections=@((New-Projection 'pipeline_health' 'latest_health_status' 'Project health' -Measure))}
     }),
     (New-ReportVisual -Name 'card_quality_pending' -Type 'card' -Title 'Quality records awaiting review' -X 650 -Y 30 -Width 600 -Height 150 -QueryState @{
         Values=@{projections=@((New-Projection 'pipeline_health' 'pending_quality_records' 'Awaiting review' -Measure))}

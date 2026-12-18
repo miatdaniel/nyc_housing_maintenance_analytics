@@ -6,7 +6,7 @@ Real NYC housing records support a simple question: which buildings have serious
 
 Implementation is in progress. Completed checks and limitations appear in [test results](project_docs/test_results.md) and the [issue log](project_docs/issue_log.md). The repository does not claim that an untested component is ready.
 
-Development and independent testing loads, Warehouse checks, business-measure reconciliation, rendered overview cards and report-only recovery pass. Production release/schedules, saved notification and billing authorization, and the deferred native agent remain pending.
+Development and testing loads, Warehouse checks, report reconciliation, all seven rendered report pages, report-only recovery and independent health checks pass. The complete dev-to-test release and a real scheduler-triggered test run also pass. Production release/schedules, native alert delivery, automatic billing authorization, and the deferred native agent remain pending.
 
 ## Data flow
 
@@ -43,7 +43,7 @@ Recorded violations support investigation; they do not prove a physical repair. 
 
 ![Recorded maintenance priorities from the verified development report](project_docs/images/housing_overview.png)
 
-This 17 December 2026 report export shows actual observed source counts. The three cards reconcile with SQL. It is not a production deployment or a forecast of completed repairs; private billing and contact information are excluded.
+This 18 December 2026 report export shows actual observed source counts. The three cards reconcile with SQL: 71,584 open violations, 8,959 open class-C violations and 6,562 affected buildings. It is not a production deployment or a forecast of completed repairs; private billing and contact information are excluded.
 
 ## Sources
 

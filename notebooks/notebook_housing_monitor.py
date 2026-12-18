@@ -1,7 +1,7 @@
 # %% [markdown]
 # # Check project health and spending
-# This independent check records the latest pipeline state, unresolved quality
-# records, and the supplied capacity's actual and forecast spending. It does not
+# This independent check records the latest pipeline state and unresolved quality
+# records. The separate billing mode also records reported capacity spending. It does not
 # treat the entire shared capacity bill as this project's exact cost.
 #
 # The separate budget demonstration uses labelled test values only. It never
@@ -31,8 +31,8 @@ import com.microsoft.spark.fabric
 
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 settings = json.loads(settings_json)
-if run_mode not in {"monitor", "budget_demo"}:
-    raise ValueError("The monitoring mode must be monitor or budget_demo.")
+if run_mode not in {"monitor", "health_only", "budget_demo"}:
+    raise ValueError("The monitoring mode must be monitor, health_only or budget_demo.")
 if not {"workspace_id", "silver_id", "warehouse_id", "semantic_model_id"}.issubset(settings):
     raise ValueError("The monitoring environment settings are incomplete.")
 now = datetime.now(timezone.utc)
@@ -74,6 +74,21 @@ def budget_demo_values(budget_value, spend_value, forecast_value=""):
         "used_percent": spend / budget * 100,
         "forecast_percent": forecast / budget * 100 if forecast is not None else None,
         "alert_condition": spend * 100 >= budget * 85 or (forecast is not None and forecast * 100 >= budget * 85),
+    }
+
+
+def health_outcome(pipeline_status, last_publication, pending, observed_at):
+    due = observed_at.replace(hour=2, minute=0, second=0, microsecond=0)
+    if observed_at.hour < 3:
+        due -= timedelta(days=1)
+    healthy = (
+        pipeline_status == "Completed" and pending == 0
+        and last_publication is not None and last_publication >= due.replace(tzinfo=None)
+    )
+    return {
+        "pipeline_status": pipeline_status, "unresolved_quality_rows": pending,
+        "health_status": "healthy" if healthy else "needs_attention",
+        "alert_condition": not healthy,
     }
 
 
@@ -123,8 +138,8 @@ if run_mode == "budget_demo":
 # publication with the agreed 02:00 UTC run and one-hour completion window.
 
 # %%
-if not {"pipeline_id", "azure_subscription_id", "capacity_resource_id"}.issubset(settings):
-    raise ValueError("The monitored pipeline or capacity billing scope is missing.")
+if not settings.get("pipeline_id"):
+    raise ValueError("The monitored daily pipeline is missing.")
 headers = {"Authorization": "Bearer " + notebookutils.credentials.getToken("pbi")}
 jobs = requests.get(
     f"https://api.fabric.microsoft.com/v1/workspaces/{settings['workspace_id']}"
@@ -150,23 +165,13 @@ def utc_value(value):
 last_publication = spark.read.synapsesql("warehouse_housing_gold.dbo.load_history").agg(
     F.max("completed_at").alias("latest")
 ).first()["latest"]
-pending = 0
-if spark.catalog.tableExists("data_quality_rejected_rows"):
-    pending = spark.table("data_quality_rejected_rows").where(
-        F.col("review_status").isNull()
-        | ~F.col("review_status").isin("resolved", "resolved_with_source_address")
-    ).count()
-due = now.replace(hour=2, minute=0, second=0, microsecond=0)
-if now.hour < 3:
-    due -= timedelta(days=1)
-healthy = (
-    latest["status"] == "Completed" and pending == 0
-    and last_publication is not None and last_publication >= due.replace(tzinfo=None)
-)
-health = {
-    "pipeline_status": latest["status"], "unresolved_quality_rows": pending,
-    "health_status": "healthy" if healthy else "needs_attention",
-}
+if not spark.catalog.tableExists("data_quality_rejected_rows"):
+    raise ValueError("The quality review table is missing; pipeline health cannot be verified.")
+pending = spark.table("data_quality_rejected_rows").where(
+    F.col("review_status").isNull()
+    | ~F.col("review_status").isin("resolved", "resolved_with_source_address")
+).count()
+health = health_outcome(latest["status"], last_publication, pending, now)
 health_schema = T.StructType([
     T.StructField("observed_at", T.TimestampType(), False),
     T.StructField("pipeline_status", T.StringType(), False),
@@ -182,6 +187,10 @@ spark.createDataFrame([(
 )], health_schema).write.mode("append").synapsesql("warehouse_housing_gold.dbo.pipeline_health")
 notebookutils.fs.put(f"{folder}/pipeline_health.json", json.dumps(health, indent=2), False)
 refresh_report()
+if run_mode == "health_only":
+    summary = {**health, "report_refresh": "completed", "billing_source_status": "not_requested"}
+    print(json.dumps(summary))
+    notebookutils.notebook.exit(json.dumps(summary))
 
 # %% [markdown]
 # ## Read authoritative actual costs and the month-end forecast
@@ -192,6 +201,8 @@ refresh_report()
 # never becomes an invented zero.
 
 # %%
+if not {"azure_subscription_id", "capacity_resource_id"}.issubset(settings):
+    raise ValueError("The capacity billing scope is missing from billing mode.")
 subscription = str(uuid.UUID(settings["azure_subscription_id"]))
 capacity = settings["capacity_resource_id"]
 if not capacity.lower().startswith(f"/subscriptions/{subscription.lower()}/"):
@@ -252,6 +263,6 @@ spark.createDataFrame([(
 refresh_report()
 summary = {**health, "billing_source_status": source_status, "financial_amounts_omitted_from_log": True}
 print(json.dumps(summary))
-if not healthy:
+if health["alert_condition"]:
     raise RuntimeError("The daily pipeline is incomplete, late, or has unresolved quality records. Review pipeline_health.")
 notebookutils.notebook.exit(json.dumps(summary))

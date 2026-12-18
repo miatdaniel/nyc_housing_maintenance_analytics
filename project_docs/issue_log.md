@@ -148,6 +148,18 @@
 
 **Status:** Parsing and reporting verified; automatic connection setup pending.
 
+## independent_health_release
+
+**Observation:** The monitoring publisher and release helper require billing authorization even though pipeline freshness and quality checks use only Fabric data.
+
+**Correction:** Select an explicit health-only deployment when no billing connection is configured. Keep optional billing mode and its strict connection validation separate. Return health conditions to a named pipeline failure activity instead of deliberately failing the Spark session.
+
+**Why:** An optional financial integration must not block independent operational checks or the core release. Missing billing data must not become invented zero costs.
+
+**Validation:** Nine focused monitoring cases pass, including the 03:00 UTC freshness boundary, failed/running jobs, missing publication and pending quality records. On 18 December, the native pipeline exposes the exact stale-load error before the daily refresh and completes successfully afterward.
+
+**Status:** Resolved and cloud recovery verified. Billing automation remains a separate optional gate.
+
 ## deliberate_budget_test_failure
 
 **Observation:** Raising a test-only threshold exception inside Spark produces a generic cancelled-session job reason.
@@ -159,18 +171,6 @@
 **Verification:** The native test pipeline succeeds below the boundary and produces `EXPECTED_BUDGET_TEST_THRESHOLD` for both actual and forecast values exactly at 85 percent. No messages are sent.
 
 **Status:** Resolved and complete pipeline tests passed.
-
-## outlook_authorization
-
-**Observation:** The earlier Outlook sender's OAuth refresh token expires after inactivity. The approved test fails before sending.
-
-**Response:** Keep that failure and its one-send guard. Do not retry it automatically or reauthorize an existing shared connection.
-
-**Current path:** A separately approved project-only Outlook connection uses the new test mailbox. Its sign-in remains a user action; recipient and sender details stay in private runtime settings.
-
-**Verification:** Missing authorization blocks the new test before submission.
-
-**Status:** Awaiting connection sign-in. No delivered email is claimed.
 
 ## native_http_connection_kind
 

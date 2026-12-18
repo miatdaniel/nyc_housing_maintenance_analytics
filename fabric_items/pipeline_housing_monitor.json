@@ -75,6 +75,36 @@
             }
           }
         }
+      },
+      {
+        "name": "require_healthy_publication",
+        "description": "Creates a named operational failure when the daily load is late, unsuccessful or has unresolved quality records.",
+        "type": "IfCondition",
+        "dependsOn": [{"activity": "check_housing_health", "dependencyConditions": ["Succeeded"]}],
+        "typeProperties": {
+          "expression": {"type": "Expression", "value": "@json(activity('check_housing_health').output.result.exitValue).alert_condition"},
+          "ifTrueActivities": [
+            {
+              "name": "report_unhealthy_publication",
+              "description": "Exposes the failed health check in Fabric Monitor so the scheduler can apply its native failure alert.",
+              "type": "Fail",
+              "dependsOn": [],
+              "typeProperties": {
+                "errorCode": "HOUSING_HEALTH_CHECK_FAILED",
+                "message": "The daily housing load is incomplete, late or has unresolved quality records. Review pipeline_health in the operations report."
+              }
+            }
+          ],
+          "ifFalseActivities": [
+            {
+              "name": "confirm_healthy_publication",
+              "description": "Confirms that the daily load and recorded data quality satisfy the independent check.",
+              "type": "Wait",
+              "dependsOn": [],
+              "typeProperties": {"waitTimeInSeconds": 1}
+            }
+          ]
+        }
       }
     ]
   }

@@ -6,7 +6,16 @@ Status: implementation in progress. Do not enable a production schedule before t
 
 The intended recurring trigger starts at 02:00 UTC each day. The pipeline waits for preparation to succeed before publication. Report refresh follows the checked Warehouse publication.
 
-Development and test schedules remain disabled. Run only one business publication per environment at a time; each environment has its own staging and control data.
+Development and test have no standing schedules. A bounded testing proof uses one UTC time slot and removes that exact schedule afterward. Run only one business publication per environment at a time; each environment has its own staging and control data.
+
+## Resume after a capacity pause
+
+1. Resume the intended Fabric capacity.
+2. Confirm that no previous project job is active.
+3. Run the daily pipeline and verify its checked publication and report refresh.
+4. Run independent monitoring and review its latest health observation.
+
+Do not assume missed schedules replay automatically. The source checkpoint retrieves changes since the last committed load; it does not invent daily observations for dates when the project does not run. Existing Azure VMs are not dependencies of this implementation.
 
 ## Failed source or quality check
 
@@ -47,21 +56,25 @@ Standard failure alerts and the clearly labelled 85% demonstration remain separa
 
 The native pipeline monitoring agent, if supported and approved, recommends next checks. It does not repair records, bypass gates, or change deployments automatically.
 
-### Authorize the single Outlook test
+### Native scheduled-run alerts
 
-1. Open `housing_maintenance_dev` in Fabric and open `pipeline_housing_notifications`.
-2. Open the `send_project_notification` activity inside `require_send_approval`.
-3. In its connection settings, create a **new** Microsoft Outlook connection named `connection_housing_outlook`.
-4. Sign in with the separately approved mailbox account and save only that new connection. Do not change an existing connection or the current Fabric sign-in.
-5. Record the new connection ID in private runtime settings. Do not place an address, token or password in this repository.
-6. Publish the notification pipeline against that exact connection and run the one-time sender test only after explicit approval.
-7. Confirm receipt before considering delivery verified. A successful sender job alone is not inbox confirmation.
+Use the pipeline scheduler's built-in failure notifications for the production daily and independent monitoring jobs. These alerts need no messaging activity or saved sender connection.
 
-The API test checks the selected sender and pipeline binding before submission. Its private send state prevents automatic repeats, including after an uncertain outcome. Routine and production notifications remain disabled until separately approved.
+Configure approved recipients in Fabric's scheduler or Monitor hub when enabling production schedules. Keep recipient details out of source control. Native failure notifications apply to scheduled runs, not manual runs; verify a controlled scheduled failure and receipt before marking delivery complete.
+
+The current release has no enabled production schedule or configured delivery proof. Pipeline failure records and operational report status remain visible separately.
+
+Reference: [Fabric job alerts](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub-alerts).
+
+### Prove native scheduling in testing
+
+Run [the scheduled pipeline check](../project_tests/test_scheduled_pipeline.ps1) after the testing release. It refuses to run beside an active publication or another enabled schedule, creates a short-lived UTC schedule, and accepts only a new job whose native `invokeType` is `Scheduled`.
+
+The check records the actual cloud outcome privately and removes only the schedule it creates. A manual pipeline run, or merely creating a schedule, is not scheduling proof. The final result is valid only when both the run succeeds and schedule cleanup is confirmed.
 
 ### Check budget conditions without notifications
 
-Run the seven focused monitoring-rule cases with:
+Run the focused monitoring-rule cases with:
 
 ```powershell
 python -m unittest discover -s .\project_tests -p test_monitor_rules.py -v
@@ -71,14 +84,18 @@ python -m unittest discover -s .\project_tests -p test_monitor_rules.py -v
 
 Real capacity billing is separate. It includes other workloads on the supplied capacity and must not be labelled as the exact housing project's cost. A monthly real-budget limit and recurring notification policy require explicit configuration before production operation.
 
-### Authorize independent billing
+### Independent health and optional billing
 
-Create a separate connection from a Fabric **Web activity** and name it `connection_housing_billing`. Use `https://management.azure.com/` as the base URL and audience, and sign in with the approved project Azure account. No new user or role is required for this user-authorized route.
+The standard monitoring deployment uses health-only mode. It needs no new connection and reports a named pipeline failure when daily publication is late, unsuccessful or has unresolved quality records. Before 03:00 UTC the previous day's publication is valid; from 03:00 UTC the check requires a publication since 02:00 UTC that day.
+
+The quality review table must exist; a missing table is not interpreted as zero unresolved rows. The notebook records and refreshes the observation before the pipeline evaluates its failure condition.
+
+For optional automatic costs, create a separate connection from a Fabric **Web activity** and name it `connection_housing_billing`. Use `https://management.azure.com/` as the base URL and audience, and sign in with the approved project Azure account. No new user or role is required for this user-authorized route.
 
 The REST API connection kind is `WebForPipeline`; the Power Query `Web` connection and REST Copy connector are not interchangeable with it. Keep existing connections unchanged.
 
-Supply the saved connection ID to the monitoring publisher. The publisher checks the connector kind, ownership, name and HTTPS endpoint before binding it. Never pass the connector token to notebook code.
+Supply the saved connection ID to the monitoring publisher to select billing mode. The publisher checks the connector kind, ownership, name and HTTPS endpoint before binding it. An invalid selected connection fails publication; it does not fall back to health-only mode. Never pass the connector token to notebook code.
 
 The independent pipeline retrieves actual costs and forecasts before running the monitor. Even when a billing Web activity fails, the monitor records and refreshes daily-pipeline health before reporting the missing billing response explicitly. It does not replace missing costs with zero.
 
-The full automatic route and 03:00 UTC schedule still require their own verified run; the manual real-API test does not substitute for that check.
+Billing authorization does not block the core data or health-monitoring release. Previously retrieved costs remain dated observations, not proof of a fresh billing load. The full automatic billing route and 03:00 UTC schedule still require their own verified run; the manual real-API test does not substitute for that check.

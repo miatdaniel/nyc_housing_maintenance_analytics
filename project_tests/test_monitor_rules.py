@@ -4,6 +4,7 @@ import ast
 import json
 import unittest
 from decimal import Decimal, InvalidOperation
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -11,13 +12,14 @@ SOURCE = Path(__file__).resolve().parents[1] / "notebooks" / "notebook_housing_m
 TREE = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
 FUNCTIONS = [
     node for node in TREE.body
-    if isinstance(node, ast.FunctionDef) and node.name in {"budget_demo_values", "billing_payload", "cost_values"}
+    if isinstance(node, ast.FunctionDef) and node.name in {"budget_demo_values", "billing_payload", "cost_values", "health_outcome"}
 ]
-NAMESPACE = {"Decimal": Decimal, "InvalidOperation": InvalidOperation, "json": json}
+NAMESPACE = {"Decimal": Decimal, "InvalidOperation": InvalidOperation, "json": json, "timedelta": timedelta}
 exec(compile(ast.Module(body=FUNCTIONS, type_ignores=[]), str(SOURCE), "exec"), NAMESPACE)
 budget_demo_values = NAMESPACE["budget_demo_values"]
 billing_payload = NAMESPACE["billing_payload"]
 cost_values = NAMESPACE["cost_values"]
+health_outcome = NAMESPACE["health_outcome"]
 
 
 class BudgetRuleTests(unittest.TestCase):
@@ -84,6 +86,30 @@ class BillingResponseTests(unittest.TestCase):
                     cost_values({"properties": {
                         "columns": [{"name": "Cost"}, {"name": "Currency"}], "rows": rows,
                     }})
+
+
+class HealthRuleTests(unittest.TestCase):
+    def test_completion_window_uses_the_previous_day_before_three_utc(self):
+        publication = datetime(2026, 12, 17, 2, 10)
+        before_deadline = datetime(2026, 12, 18, 2, 59, tzinfo=timezone.utc)
+        at_deadline = before_deadline.replace(hour=3, minute=0)
+        self.assertFalse(health_outcome("Completed", publication, 0, before_deadline)["alert_condition"])
+        self.assertTrue(health_outcome("Completed", publication, 0, at_deadline)["alert_condition"])
+
+    def test_failed_pending_and_missing_publications_require_attention(self):
+        observed = datetime(2026, 12, 18, 3, 0, tzinfo=timezone.utc)
+        publication = datetime(2026, 12, 18, 2, 20)
+        for status, completed_at, pending in (
+            ("Failed", publication, 0),
+            ("InProgress", publication, 0),
+            ("Completed", None, 0),
+            ("Completed", publication, 1),
+        ):
+            with self.subTest(status=status, completed_at=completed_at, pending=pending):
+                result = health_outcome(status, completed_at, pending, observed)
+                self.assertTrue(result["alert_condition"])
+                self.assertEqual(result["health_status"], "needs_attention")
+        self.assertEqual(health_outcome("Completed", publication, 0, observed)["health_status"], "healthy")
 
 
 if __name__ == "__main__":

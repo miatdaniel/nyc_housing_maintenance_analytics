@@ -85,6 +85,7 @@ $violationTable.measures = @(
     @{name='cost_observed_utc';expression='MAX(cost_history[observed_at])';formatString='yyyy-MM-dd HH:mm';description='Shows when this billing observation is retrieved in UTC.'}
 )
 ($tables | Where-Object name -eq 'pipeline_health').measures = @(
+    @{name='latest_health_status';expression='VAR state = MAXX(TOPN(1, pipeline_health, pipeline_health[observed_at], DESC), pipeline_health[health_status]) RETURN SUBSTITUTE(state, "_", " ")';description='Shows whether the latest independent publication and quality check needs attention.'},
     @{name='latest_pipeline_status';expression='MAXX(TOPN(1, pipeline_health, pipeline_health[observed_at], DESC), pipeline_health[pipeline_status])';description='Shows the latest independently observed pipeline state.'},
     @{name='pending_quality_records';expression='MAXX(TOPN(1, pipeline_health, pipeline_health[observed_at], DESC), pipeline_health[unresolved_quality_rows])';formatString='#,0';description='Counts quality records still awaiting a documented resolution.'}
 )

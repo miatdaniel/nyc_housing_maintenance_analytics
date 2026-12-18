@@ -15,9 +15,6 @@ if ($targetEnvironment -eq 'prod' -and -not $ApproveProduction) {
     throw 'Production promotion requires explicit approval.'
 }
 $state=Get-Content -LiteralPath $StatePath -Raw|ConvertFrom-Json
-if (-not $state.billing_connection_id) {
-    throw 'Authorize independent billing before promoting the complete operational release. No deployment is started.'
-}
 $allowedNames=@(
     'lakehouse_housing_bronze','lakehouse_housing_silver','warehouse_housing_gold',
     'notebook_housing_clean','notebook_housing_validate','notebook_housing_monitor',
@@ -56,7 +53,7 @@ foreach ($notebook in @('notebook_housing_clean','notebook_housing_validate','no
         'Preserves source downloads, checks housing data, and resolves only verified official address references.'
     } elseif ($notebook -eq 'notebook_housing_validate') {
         'Publishes reconciled Warehouse data and its source checkpoints, then verifies the Power BI refresh.'
-    } else {'Checks project health and private capacity spending; test mode uses labelled amounts. Normal Fabric processing consumes capacity.'}
+    } else {'Checks daily pipeline health and optional authorized billing data. Test mode uses clearly labelled amounts.'}
     & "$PSScriptRoot\publish_notebook.ps1" -SubscriptionId $SubscriptionId -StatePath $StatePath -Environment $targetEnvironment `
         -SourcePath "$PSScriptRoot\..\notebooks\$notebook.py" -Name $notebook -Description $description
 }
@@ -67,16 +64,25 @@ foreach ($notebook in @('notebook_housing_clean','notebook_housing_validate','no
 
 $verified=Get-Content -LiteralPath $StatePath -Raw|ConvertFrom-Json
 $destination=$verified.environments.$targetEnvironment
-$definition=Invoke-FabricRequest -Method POST -Path "workspaces/$($destination.workspace_id)/dataPipelines/$($destination.pipeline_housing_daily)/getDefinition" -SubscriptionId $SubscriptionId
-$part=@($definition.definition.parts|Where-Object path -eq 'pipeline-content.json')
-if ($part.Count -ne 1) {throw 'The deployed pipeline definition is unavailable for binding verification.'}
-$pipeline=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part[0].payload))|ConvertFrom-Json
-foreach ($activity in $pipeline.properties.activities) {
-    $binding=$activity.typeProperties.parameters.settings_json.value|ConvertFrom-Json
-    if ($binding.workspace_id -ne $destination.workspace_id -or $binding.warehouse_id -ne $destination.warehouse_housing_gold -or
-        $binding.bronze_id -ne $destination.lakehouse_housing_bronze -or $binding.silver_id -ne $destination.lakehouse_housing_silver -or
-        $binding.semantic_model_id -ne $destination.semantic_model_housing -or $activity.typeProperties.workspaceId -ne $destination.workspace_id) {
-        throw 'A deployed pipeline still points at another environment.'
+foreach ($pipelineName in @('pipeline_housing_daily','pipeline_housing_monitor')) {
+    $definition=Invoke-FabricRequest -Method POST -Path "workspaces/$($destination.workspace_id)/dataPipelines/$($destination.$pipelineName)/getDefinition" -SubscriptionId $SubscriptionId
+    $part=@($definition.definition.parts|Where-Object path -eq 'pipeline-content.json')
+    if ($part.Count -ne 1) {throw 'The deployed pipeline definition is unavailable for binding verification.'}
+    $pipeline=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part[0].payload))|ConvertFrom-Json
+    foreach ($activity in $pipeline.properties.activities | Where-Object type -eq 'TridentNotebook') {
+        $binding=$activity.typeProperties.parameters.settings_json.value|ConvertFrom-Json
+        $expectedNotebook=if ($pipelineName -eq 'pipeline_housing_monitor') {
+            $destination.notebook_housing_monitor
+        } elseif ($activity.name -eq 'prepare_housing_records') {
+            $destination.notebook_housing_clean
+        } else {$destination.notebook_housing_validate}
+        if ($binding.workspace_id -ne $destination.workspace_id -or $binding.warehouse_id -ne $destination.warehouse_housing_gold -or
+            $binding.bronze_id -ne $destination.lakehouse_housing_bronze -or $binding.silver_id -ne $destination.lakehouse_housing_silver -or
+            $binding.semantic_model_id -ne $destination.semantic_model_housing -or $activity.typeProperties.workspaceId -ne $destination.workspace_id -or
+            $activity.typeProperties.notebookId -ne $expectedNotebook -or
+            ($pipelineName -eq 'pipeline_housing_monitor' -and $binding.pipeline_id -ne $destination.pipeline_housing_daily)) {
+            throw 'A deployed pipeline still points at another environment.'
+        }
     }
 }
 foreach ($name in @('notebook_housing_clean','notebook_housing_validate','notebook_housing_monitor')) {

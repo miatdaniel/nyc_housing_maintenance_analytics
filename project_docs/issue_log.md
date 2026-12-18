@@ -108,11 +108,11 @@
 
 **Cause:** The Fabric tenant's `Allow monitoring data collection` setting is off.
 
-**Response:** No tenant policy changes or bypass is attempted. The user defers native agent setup until the data project is ready.
+**Response:** A Development-only investigation side test is approved on 18 December 2026. Activation again returns the tenant-policy error. A temporary change to the single monitoring setting is separately approved, but the current API sign-in lacks the admin scope and the user cannot change that setting in the portal. No tenant setting or role is changed; collection remains disabled.
 
 **Impact:** The monitoring item is not proof of active telemetry or working agent diagnosis. Normal project load/checkpoint records remain part of the application.
 
-**Status:** Pending administrator decision at the final agent stage.
+**Status:** Blocked pending an existing Fabric tenant administrator. No controlled failure or agent investigation is executed, and the side test is not marked as passed. Production, schedules and the existing data flow remain unchanged.
 
 ## verified_building_reference_gap
 

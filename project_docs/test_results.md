@@ -17,6 +17,7 @@ Status: core development, testing and production validation passes. Production i
 | Native scheduled execution | Passed in testing | A new run reports `invokeType=Scheduled` and completes in approximately 5 minutes 3 seconds; its exact temporary UTC schedule is removed |
 | Reporting semantic model | Passed: SQL and DAX reconciliation | Three business measures match the development Warehouse |
 | Native monitoring data collection | Blocked by tenant setting | Agent work is deferred; no tenant setting changes |
+| Native agent investigation side test | Blocked before execution | On 18 December, approved Development activation is rejected by tenant policy; the current admin API scope and portal access cannot change that policy. Collection stays off and no agent diagnosis is claimed |
 | Full development daily pipeline | Passed | Preparation, checked Warehouse publication and report refresh complete in approximately 4 minutes 16 seconds |
 | Full independent testing load | Passed | Fresh API baseline through the testing report completes in approximately 20 minutes 34 seconds |
 | Rendered production overview cards | Passed | The exported PDF displays 71,584, 8,959 and 6,562 beside their exact card titles; SQL and DAX match |

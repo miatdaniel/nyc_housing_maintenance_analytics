@@ -140,4 +140,16 @@ No example counts or planned tests represent executed processing results.
 - Both environments complete two real daily pipeline runs, including Warehouse publication and report refresh. Current integrity checks pass after each of the four runs.
 - Both independent monitoring pipelines complete. Their current SQL/reporting values, real-date comparisons, filtered property figures and top-eight street ranks reconcile.
 - The seven publication cases pass in a separate empty temporary Warehouse, including insertion, identical publication rerun, old-record updates, reference/master priority, rollback and stale-checkpoint rejection. The exact temporary Warehouse is removed afterward.
-- Production's preparation source, Lakehouse bindings, business publication and disabled schedules remain unchanged. Production deployment is a separate approval gate.
+- Before release approval, Production's preparation source, Lakehouse bindings, business publication and disabled schedules remain unchanged.
+
+## Preparation production release
+
+18 December 2026:
+
+- The user approves only the preparation notebook promotion and one controlled production load and health check.
+- Native promotion selects that notebook alone; its production Lakehouse bindings are reapplied. The deployed code matches the exact tested candidate.
+- The production daily pipeline completes from 11:37:05 to 11:42:26 UTC. Integrity checks pass, and the report refresh completes.
+- Independent production monitoring completes from 11:43:27 to 11:44:59 UTC.
+- Production SQL and report decisions reconcile: 71,584 open violations, 8,959 immediately hazardous records, correct property filters and street ranking, and one real observation date.
+- The publication notebook, monitoring notebook, both pipeline definitions, semantic-model definition and both report definitions remain unchanged.
+- All production schedules remain off. The prior notebook definitions are retained privately for recovery.

@@ -11,17 +11,21 @@ This project uses official NYC housing records to help identify buildings that n
 
 ## How it works
 
+The project uses **Medallion architecture**:
+
 ```text
-Official NYC data
-    -> Bronze: keep the original downloads
-    -> Silver: organize and check the records
-    -> Gold: update the reporting tables
-    -> Power BI: show priorities and observed changes
+Official NYC data -> Bronze -> Silver -> Gold -> Power BI
 ```
+
+| Layer | Fabric item | Purpose |
+| --- | --- | --- |
+| Bronze | `lakehouse_housing_bronze` | Keeps the original downloads |
+| Silver | `lakehouse_housing_silver` | Stores checked records and keeps rejected records for review |
+| Gold | `warehouse_housing_gold` | Holds the trusted reporting tables and daily backlog |
 
 The first run downloads the complete data for the covered area. Later runs process new and changed records. Failed checks stop publication, and rejected records stay available for review.
 
-Development, Test and Production have separate workspaces. Each has two Lakehouses, one Warehouse and pipelines for loading data and checking the latest run.
+Development, Test and Production have separate workspaces. Each has its own two Lakehouses and one Warehouse with the names above, plus pipelines for loading data and checking the latest run.
 
 ## Dashboard
 

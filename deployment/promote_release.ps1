@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$SubscriptionId,
     [Parameter(Mandatory)][string]$StatePath,
     [ValidateSet('dev','test')][string]$SourceEnvironment='dev',
-    [switch]$ApproveProduction
+    [switch]$ApproveProduction,
+    [switch]$ReportingOnly
 )
 
 . "$PSScriptRoot\fabric_api.ps1"
@@ -21,8 +22,18 @@ $allowedNames=@(
     'pipeline_housing_daily','pipeline_housing_monitor',
     'semantic_model_housing','report_housing_overview','report_housing_operations'
 )
+if ($ReportingOnly) { $allowedNames=@('semantic_model_housing','report_housing_overview') }
 $source=$state.environments.$SourceEnvironment
 $target=$state.environments.$targetEnvironment
+if ($ReportingOnly) {
+    $stamp=[DateTimeOffset]::UtcNow.ToString('yyyyMMddHHmmss')
+    foreach ($name in $allowedNames) {
+        if (-not $target.$name) {throw 'The reporting-only release requires existing target report and model items.'}
+        $definition=Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/items/$($target.$name)/getDefinition" -SubscriptionId $SubscriptionId
+        $definition|ConvertTo-Json -Depth 100|Set-Content -LiteralPath `
+            (Join-Path ([IO.Path]::GetDirectoryName($StatePath)) ($targetEnvironment+'_'+$name+'_before_'+$stamp+'.json')) -Encoding utf8
+    }
+}
 $sourceItems=@(Get-FabricCollection -Path "deploymentPipelines/$($state.deployment_pipeline_id)/stages/$($source.release_stage_id)/items" -SubscriptionId $SubscriptionId |
     Where-Object {$_.itemDisplayName -in $allowedNames})
 if ($sourceItems.Count -ne $allowedNames.Count) {throw 'The release does not contain every expected housing item exactly once.'}
@@ -43,6 +54,34 @@ foreach ($name in $allowedNames) {
     $target|Add-Member -NotePropertyName $name -NotePropertyValue $matches[0].id -Force
 }
 $state|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $StatePath -Encoding utf8
+
+if ($ReportingOnly) {
+    & "$PSScriptRoot\publish_semantic_model.ps1" -SubscriptionId $SubscriptionId -StatePath $StatePath -Environment $targetEnvironment
+    & "$PSScriptRoot\publish_reports.ps1" -SubscriptionId $SubscriptionId -StatePath $StatePath -Environment $targetEnvironment -ReportName report_housing_overview
+    $verified=Get-Content -LiteralPath $StatePath -Raw|ConvertFrom-Json
+    $destination=$verified.environments.$targetEnvironment
+    $model=Invoke-FabricRequest -Method POST -Path "workspaces/$($destination.workspace_id)/semanticModels/$($destination.semantic_model_housing)/getDefinition?format=TMSL" -SubscriptionId $SubscriptionId
+    $modelPart=@($model.definition.parts|Where-Object path -eq 'model.bim')
+    if ($modelPart.Count -ne 1) {throw 'The reporting model definition is unavailable for binding verification.'}
+    $modelContent=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($modelPart[0].payload))|ConvertFrom-Json
+    $modelSource=@($modelContent.model.expressions|Where-Object name -eq 'OneLakeSourceUrl')
+    $expectedSource="https://onelake.dfs.fabric.microsoft.com/$($destination.workspace_id)/$($destination.warehouse_housing_gold)"
+    if ($modelSource.Count -ne 1 -or -not (@($modelSource[0].expression) -join "`n").Contains($expectedSource)) {
+        throw 'The reporting model still points to another environment.'
+    }
+    $report=Invoke-FabricRequest -Method POST -Path "workspaces/$($destination.workspace_id)/reports/$($destination.report_housing_overview)/getDefinition" -SubscriptionId $SubscriptionId
+    $reportPart=@($report.definition.parts|Where-Object path -eq 'definition.pbir')
+    if ($reportPart.Count -ne 1) {throw 'The report binding cannot be verified.'}
+    $reportContent=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($reportPart[0].payload))|ConvertFrom-Json
+    $reportConnection=[System.Data.Common.DbConnectionStringBuilder]::new()
+    $reportConnection.set_ConnectionString($reportContent.datasetReference.byConnection.connectionString)
+    if (-not $reportConnection.ContainsKey('semanticmodelid') -or
+        $reportConnection['semanticmodelid'] -ne $destination.semantic_model_housing) {
+        throw 'The report still points to another reporting model.'
+    }
+    Write-Output ("Reporting-only native release bindings verified: {0} -> {1}. Pipelines, data and schedules remain unchanged." -f $SourceEnvironment,$targetEnvironment)
+    return
+}
 
 & "$PSScriptRoot\deploy_sql.ps1" -SubscriptionId $SubscriptionId -StatePath $StatePath -Environment $targetEnvironment `
     -Files @("$PSScriptRoot\..\warehouse_sql\reference_data.sql")

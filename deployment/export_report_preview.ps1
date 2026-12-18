@@ -8,7 +8,8 @@ param(
     [ValidateSet('dev','test','prod')][string]$Environment = 'dev',
     [string]$ReportName='report_housing_overview',
     [string]$PageName='page_maintenance_overview',
-    [Parameter(Mandatory)][string]$OutputPath
+    [Parameter(Mandatory)][string]$OutputPath,
+    [string]$FilterExpression
 )
 
 $ErrorActionPreference='Stop'
@@ -21,6 +22,9 @@ if ($LASTEXITCODE -ne 0) {throw 'Power BI preview authentication fails.'}
 $headers=@{Authorization=('Bearer '+$token)}
 $base="https://api.powerbi.com/v1.0/myorg/groups/$($target.workspace_id)/reports/$reportId"
 $body=@{format='PDF';powerBIReportConfiguration=@{pages=@(@{pageName=$PageName});settings=@{locale='en-US'}}}
+if ($FilterExpression) {
+    $body.powerBIReportConfiguration.reportLevelFilters=@(@{filter=$FilterExpression})
+}
 $export=Invoke-RestMethod -Method Post -Uri ($base+'/ExportTo') -Headers $headers -ContentType 'application/json' -Body ($body|ConvertTo-Json -Depth 10 -Compress) -TimeoutSec 120
 if (-not $export.id) {throw 'Power BI does not return an export identifier.'}
 $deadline=[DateTimeOffset]::UtcNow.AddMinutes(10)

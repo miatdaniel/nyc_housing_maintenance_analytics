@@ -65,10 +65,39 @@ $violationTable.measures = @(
     @{ name='open_violations'; expression='CALCULATE(COUNTROWS(fact_violation), fact_violation[record_status] = "open")'; formatString='#,0'; description='Counts officially open records in the current selection.' },
     @{ name='urgent_violations'; expression='CALCULATE([open_violations], fact_violation[source_class] = "C")'; formatString='#,0'; description='Counts open source-class C records without an invented score.' },
     @{ name='hazardous_violations'; expression='CALCULATE([open_violations], fact_violation[source_class] = "B")'; formatString='#,0'; description='Counts open source-class B records.' },
-    @{ name='affected_buildings'; expression='CALCULATE(DISTINCTCOUNT(fact_violation[building_id]), fact_violation[record_status] = "open")'; formatString='#,0'; description='Counts buildings with an open recorded violation.' }
+    @{ name='affected_buildings'; expression='CALCULATE(DISTINCTCOUNT(fact_violation[building_id]), fact_violation[record_status] = "open")'; formatString='#,0'; description='Counts buildings with an open recorded violation.' },
+    @{ name='selected_open_records'; expression='COALESCE([open_violations], 0)'; formatString='#,0'; description='Shows an explicit zero on the property decision card when the selected area has no open records.' },
+    @{ name='selected_urgent_records'; expression='COALESCE([urgent_violations], 0)'; formatString='#,0'; description='Shows an explicit zero on the property decision card when no class-C records match the selection.' },
+    @{ name='urgent_buildings'; expression='COALESCE(CALCULATE(DISTINCTCOUNT(fact_violation[building_id]), fact_violation[record_status] = "open", fact_violation[source_class] = "C"), 0)'; formatString='#,0'; description='Counts distinct buildings with an open immediately hazardous record in the selected area.' },
+    @{ name='oldest_open_inspection'; expression='CALCULATE(MIN(fact_violation[inspection_date]), fact_violation[record_status] = "open")'; formatString='dd MMM yyyy'; description='Shows the oldest recorded inspection date among selected open records, not a repair deadline.' },
+    @{ name='top_street_urgent'; expression=@'
+VAR streets = TOPN(8, ALLSELECTED(dimension_building[street_name]), [urgent_violations], DESC, dimension_building[street_name], ASC)
+RETURN IF(CONTAINS(streets, dimension_building[street_name], SELECTEDVALUE(dimension_building[street_name])), [urgent_violations])
+'@; formatString='#,0'; description='Shows immediately hazardous open records for the eight highest-count streets within the current selection.' }
 )
 ($tables | Where-Object name -eq 'fact_backlog_day').measures = @(
-    @{ name='observed_backlog'; expression='SUM(fact_backlog_day[open_count])'; formatString='#,0'; description='Counts open records within a single observation date. Use the date on the chart axis.' }
+    @{ name='observed_backlog'; expression='SUM(fact_backlog_day[open_count])'; formatString='#,0'; description='Counts open records within a single observation date. Use the date on the chart axis.' },
+    @{ name='observation_days'; expression='DISTINCTCOUNT(load_history[observation_date])'; formatString='#,0'; description='Counts actual committed observation dates, not calendar days or load attempts.' },
+    @{ name='latest_observed_backlog'; expression=@'
+VAR last_observed_date = MAX(load_history[observation_date])
+RETURN IF(NOT ISBLANK(last_observed_date), COALESCE(CALCULATE([observed_backlog], fact_backlog_day[observation_date] = last_observed_date), 0))
+'@; formatString='#,0'; description='Counts open records in the latest committed daily observation without adding balances across dates.' },
+    @{ name='latest_observed_urgent'; expression='CALCULATE([latest_observed_backlog], dimension_violation_class[source_class] = "C")'; formatString='#,0'; description='Counts immediately hazardous records in the latest committed daily observation.' },
+    @{ name='latest_severity_backlog'; expression='IF(NOT ISBLANK(SELECTEDVALUE(dimension_violation_class[source_class])), [latest_observed_backlog])'; formatString='#,0'; description='Shows only documented severity categories in the latest snapshot; suppresses the model blank member.' },
+    @{ name='previous_observed_backlog'; expression=@'
+VAR last_observed_date = MAX(load_history[observation_date])
+VAR prior_observed_date = CALCULATE(MAX(load_history[observation_date]), FILTER(ALL(load_history[observation_date]), load_history[observation_date] < last_observed_date))
+RETURN IF(NOT ISBLANK(prior_observed_date), COALESCE(CALCULATE([observed_backlog], fact_backlog_day[observation_date] = prior_observed_date), 0))
+'@; formatString='#,0'; description='Counts the previous saved daily backlog; remains blank when no earlier observation exists.' },
+    @{ name='observed_backlog_change'; expression='IF(NOT ISBLANK([previous_observed_backlog]), [latest_observed_backlog] - [previous_observed_backlog])'; formatString='+#,0;-#,0;0'; description='Shows the net change between the latest two actual observations; it is not a count of repairs.' },
+    @{ name='observed_change_label'; expression='IF(ISBLANK([previous_observed_backlog]), "No comparison yet", FORMAT([observed_backlog_change], "+#,0;-#,0;0"))'; description='Explicitly labels the single-observation baseline instead of inventing a zero change.' },
+    @{ name='progress_reading'; expression=@'
+IF([observation_days] < 2,
+    "Baseline saved. The next dated load makes a comparison possible.",
+    SWITCH(TRUE(), [observed_backlog_change] < 0, "Fewer open records than the previous saved date. Confirm the reasons before claiming repairs.",
+        [observed_backlog_change] > 0, "More open records than the previous saved date. Review the urgent properties first.",
+        "The recorded open backlog is unchanged from the previous saved date."))
+'@; description='Explains the observed result without claiming that record closures prove repairs.' }
 )
 ($tables | Where-Object name -eq 'load_history').measures = @(
     @{ name='last_load_utc'; expression='MAX(load_history[completed_at])'; formatString='yyyy-MM-dd HH:mm'; description='Shows the most recent committed Warehouse load in UTC.' },

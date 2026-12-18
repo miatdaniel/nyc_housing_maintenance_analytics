@@ -5,7 +5,8 @@ Publishes simple business and operational reports over the checked housing model
 param(
     [Parameter(Mandatory)][string]$SubscriptionId,
     [Parameter(Mandatory)][string]$StatePath,
-    [ValidateSet('dev','test','prod')][string]$Environment = 'dev'
+    [ValidateSet('dev','test','prod')][string]$Environment = 'dev',
+    [ValidateSet('all','report_housing_overview','report_housing_operations')][string]$ReportName = 'all'
 )
 
 . "$PSScriptRoot\fabric_api.ps1"
@@ -71,6 +72,94 @@ function Add-ReportPart {
     $Parts.Add(@{path=$Path;payload=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json));payloadType='InlineBase64'})
 }
 
+function Set-DecisionStyle {
+    param([hashtable]$Visual,[string]$Accent='#2563EB',[string]$Background='#FFFFFF',[int]$ValueSize=30)
+    $objects=$Visual.visual.visualContainerObjects
+    $objects.background=@(@{properties=@{
+        show=@{expr=@{Literal=@{Value='true'}}}
+        color=@{solid=@{color=@{expr=@{Literal=@{Value=("'"+$Background+"'")}}}}}
+        transparency=@{expr=@{Literal=@{Value='0D'}}}
+    }})
+    $objects.border=@(@{properties=@{
+        show=@{expr=@{Literal=@{Value='true'}}}
+        color=@{solid=@{color=@{expr=@{Literal=@{Value="'#E2E8F0'"}}}}}
+        radius=@{expr=@{Literal=@{Value='10D'}}}
+    }})
+    $objects.title[0].properties.fontSize=@{expr=@{Literal=@{Value='12D'}}}
+    $objects.title[0].properties.fontColor=@{solid=@{color=@{expr=@{Literal=@{Value="'#334155'"}}}}}
+    if ($Visual.visual.visualType -eq 'card') {
+        $Visual.visual.objects.labels[0].properties.fontSize=@{expr=@{Literal=@{Value=($ValueSize.ToString()+'D')}}}
+        $Visual.visual.objects.labels[0].properties.color=@{solid=@{color=@{expr=@{Literal=@{Value=("'"+$Accent+"'")}}}}}
+    }
+    if ($Visual.visual.visualType -in @('barChart','columnChart')) {
+        $Visual.visual.objects=@{
+            categoryAxis=@(@{properties=@{
+                showAxisTitle=@{expr=@{Literal=@{Value='false'}}}
+                axisType=@{expr=@{Literal=@{Value="'Categorical'"}}}
+                fontSize=@{expr=@{Literal=@{Value='10D'}}}
+                maxSize=@{expr=@{Literal=@{Value='55D'}}}
+            }})
+            valueAxis=@(@{properties=@{
+                showAxisTitle=@{expr=@{Literal=@{Value='false'}}}
+                start=@{expr=@{Literal=@{Value='0D'}}}
+                labelDisplayUnits=@{expr=@{Literal=@{Value='1D'}}}
+                fontSize=@{expr=@{Literal=@{Value='10D'}}}
+            }})
+            labels=@(@{properties=@{
+                show=@{expr=@{Literal=@{Value='true'}}}
+                labelDisplayUnits=@{expr=@{Literal=@{Value='1D'}}}
+                labelPrecision=@{expr=@{Literal=@{Value='0D'}}}
+                fontSize=@{expr=@{Literal=@{Value='11D'}}}
+            }})
+            dataPoint=@(@{properties=@{
+                defaultColor=@{solid=@{color=@{expr=@{Literal=@{Value=("'"+$Accent+"'")}}}}}
+            }})
+        }
+    }
+    if ($Visual.visual.visualType -eq 'slicer') {
+        $Visual.visual.objects.header=@(@{properties=@{show=@{expr=@{Literal=@{Value='false'}}}}})
+    }
+    return $Visual
+}
+
+function New-TextPanel {
+    param([string]$Name,[string]$Text,[int]$X,[int]$Y,[int]$Width,[int]$Height,
+        [int]$Size=13,[string]$Color='#475569',[string]$Background='#F3F6FB')
+    return @{
+        '$schema'='https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json'
+        name=$Name;position=@{x=$X;y=$Y;z=0;width=$Width;height=$Height;tabOrder=$Y+$X}
+        visual=@{
+            visualType='textbox'
+            objects=@{general=@(@{properties=@{paragraphs=@(@{textRuns=@(@{
+                value=$Text;textStyle=@{fontFamily='Segoe UI';fontSize=($Size.ToString()+'pt');color=$Color}
+            })})}})}
+            visualContainerObjects=@{background=@(@{properties=@{
+                show=@{expr=@{Literal=@{Value='true'}}}
+                color=@{solid=@{color=@{expr=@{Literal=@{Value=("'"+$Background+"'")}}}}}
+                transparency=@{expr=@{Literal=@{Value='0D'}}}
+            }})}
+        }
+    }
+}
+
+function Set-SeverityColors {
+    param([hashtable]$Visual)
+    foreach ($entry in @(
+        @{label='Non-hazardous';color='#2563EB'},
+        @{label='Hazardous';color='#E89422'},
+        @{label='Immediately hazardous';color='#D83B48'},
+        @{label='Unranked source I';color='#64748B'}
+    )) {
+        $Visual.visual.objects.dataPoint+=@{properties=@{
+            fill=@{solid=@{color=@{expr=@{Literal=@{Value=("'"+$entry.color+"'")}}}}}
+        };selector=@{data=@(@{scopeId=@{Comparison=@{
+            ComparisonKind=0
+            Left=@{Column=@{Expression=@{SourceRef=@{Entity='dimension_violation_class'}};Property='class_description'}}
+            Right=@{Literal=@{Value=("'"+$entry.label+"'")}}
+        }}})}}
+    }
+}
+
 $overviewVisuals = @(
     (New-ReportVisual -Name 'card_open_records' -Type 'card' -Title 'Recorded open violations' -X 30 -Y 30 -Width 290 -Height 130 -QueryState @{
         Values=@{projections=@((New-Projection 'fact_violation' 'open_violations' 'Open violations' -Measure))}
@@ -99,7 +188,7 @@ $overviewVisuals = @(
         )}
     })
 )
-$detailVisuals = @(
+$findingVisuals = @(
     (New-ReportVisual -Name 'filter_building' -Type 'slicer' -Title 'Street name' -X 30 -Y 30 -Width 380 -Height 130 -QueryState @{
         Values=@{projections=@((New-Projection 'dimension_building' 'street_name' 'Street name'))}
     }),
@@ -127,15 +216,88 @@ $overviewVisuals[-1].visual.query.sortDefinition = @{
         direction='Descending'
     })
 }
-$historyVisuals = @(
-    (New-ReportVisual -Name 'chart_observed_backlog' -Type 'lineChart' -Title 'Observed open backlog: history starts with this project' -X 30 -Y 30 -Width 1220 -Height 470 -QueryState @{
-        Category=@{projections=@((New-Projection 'fact_backlog_day' 'observation_date' 'Observation date'))}
-        Y=@{projections=@((New-Projection 'fact_backlog_day' 'observed_backlog' 'Open records at observation' -Measure))}
-    }),
-    (New-ReportVisual -Name 'card_last_observation' -Type 'card' -Title 'Latest Warehouse load: UTC' -X 30 -Y 530 -Width 590 -Height 130 -QueryState @{
-        Values=@{projections=@((New-Projection 'load_history' 'last_load_utc' 'Last successful load UTC' -Measure))}
-    })
+$detailVisuals = @(
+    (New-TextPanel 'heading_building_decisions' 'Building priorities  |  Where should the next inspection start?' 28 16 1224 54 -Size 22 -Color '#FFFFFF' -Background '#14263D'),
+    (New-TextPanel 'instruction_building_filters' 'Filter to your area, then select a chart bar to focus the property queue. Full descriptions are in Findings register.' 28 74 1224 30 -Size 11),
+    (Set-DecisionStyle (New-ReportVisual -Name 'filter_street_decision' -Type 'slicer' -Title 'Street' -X 28 -Y 112 -Width 548 -Height 64 -QueryState @{
+        Values=@{projections=@((New-Projection 'dimension_building' 'street_name' 'Street'))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'filter_number_decision' -Type 'slicer' -Title 'Building number' -X 592 -Y 112 -Width 324 -Height 64 -QueryState @{
+        Values=@{projections=@((New-Projection 'dimension_building' 'house_number' 'Building number'))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'filter_postcode_decision' -Type 'slicer' -Title 'Postal code' -X 932 -Y 112 -Width 320 -Height 64 -QueryState @{
+        Values=@{projections=@((New-Projection 'dimension_building' 'postal_code' 'Postal code'))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_detail_open' -Type 'card' -Title 'Open records in this selection' -X 28 -Y 192 -Width 294 -Height 108 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_violation' 'selected_open_records' 'Open records' -Measure))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_detail_urgent' -Type 'card' -Title 'Immediately hazardous  |  Class C' -X 338 -Y 192 -Width 294 -Height 108 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_violation' 'selected_urgent_records' 'Class C' -Measure))}
+    }) -Accent '#D83B48' -Background '#FFF1F2'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_detail_urgent_buildings' -Type 'card' -Title 'Buildings with class C records' -X 648 -Y 192 -Width 294 -Height 108 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_violation' 'urgent_buildings' 'Urgent buildings' -Measure))}
+    }) -Accent '#D83B48'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_detail_oldest' -Type 'card' -Title 'Oldest open-record inspection' -X 958 -Y 192 -Width 294 -Height 108 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_violation' 'oldest_open_inspection' 'Oldest inspection' -Measure))}
+    }) -ValueSize 23 -Accent '#334155'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'chart_detail_severity' -Type 'barChart' -Title 'What is the severity of the open records?' -X 28 -Y 316 -Width 576 -Height 270 -QueryState @{
+        Category=@{projections=@((New-Projection 'dimension_violation_class' 'class_description' 'Severity'))}
+        Y=@{projections=@((New-Projection 'fact_violation' 'open_violations' 'Open records' -Measure))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'chart_detail_urgent_streets' -Type 'barChart' -Title 'Class C focus  |  Top 8 streets in this selection' -X 620 -Y 316 -Width 632 -Height 270 -QueryState @{
+        Category=@{projections=@((New-Projection 'dimension_building' 'street_name' 'Street'))}
+        Y=@{projections=@((New-Projection 'fact_violation' 'top_street_urgent' 'Class C open records' -Measure))}
+    }) -Accent '#D83B48'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'table_detail_property_queue' -Type 'tableEx' -Title 'Property review queue  |  Highest class C counts first' -X 28 -Y 602 -Width 1224 -Height 186 -QueryState @{
+        Values=@{projections=@(
+            (New-Projection 'dimension_building' 'house_number' 'Number'),
+            (New-Projection 'dimension_building' 'street_name' 'Street'),
+            (New-Projection 'fact_violation' 'urgent_violations' 'Class C' -Measure),
+            (New-Projection 'fact_violation' 'hazardous_violations' 'Class B' -Measure),
+            (New-Projection 'fact_violation' 'open_violations' 'Open records' -Measure),
+            (New-Projection 'fact_violation' 'oldest_open_inspection' 'Oldest inspection' -Measure)
+        )}
+    }))
 )
+$detailSeverity=$detailVisuals | Where-Object name -eq 'chart_detail_severity'
+Set-SeverityColors $detailSeverity
+($detailVisuals | Where-Object name -eq 'chart_detail_urgent_streets').visual.query.sortDefinition=@{
+    sort=@(@{field=@{Measure=@{Expression=@{SourceRef=@{Entity='fact_violation'}};Property='top_street_urgent'}};direction='Descending'})
+}
+($detailVisuals | Where-Object name -eq 'table_detail_property_queue').visual.query.sortDefinition=$overviewVisuals[-1].visual.query.sortDefinition
+$historyVisuals = @(
+    (New-TextPanel 'heading_observed_decisions' 'Observed progress  |  Is the recorded backlog changing?' 28 16 1224 54 -Size 22 -Color '#FFFFFF' -Background '#14263D'),
+    (New-TextPanel 'instruction_observed_dates' 'Each column is a real saved daily observation. No missing dates or repair completions are invented.' 28 74 1224 30 -Size 11),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_progress_latest_open' -Type 'card' -Title 'Open records  |  Latest saved date' -X 28 -Y 120 -Width 294 -Height 112 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_backlog_day' 'latest_observed_backlog' 'Latest open records' -Measure))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_progress_latest_urgent' -Type 'card' -Title 'Class C  |  Latest saved date' -X 338 -Y 120 -Width 294 -Height 112 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_backlog_day' 'latest_observed_urgent' 'Latest class C' -Measure))}
+    }) -Accent '#D83B48' -Background '#FFF1F2'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_progress_change' -Type 'card' -Title 'Change from previous saved date' -X 648 -Y 120 -Width 294 -Height 112 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_backlog_day' 'observed_change_label' 'Recorded change' -Measure))}
+    }) -ValueSize 23 -Accent '#334155'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_progress_observations' -Type 'card' -Title 'Saved observation dates' -X 958 -Y 120 -Width 294 -Height 112 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_backlog_day' 'observation_days' 'Observation dates' -Measure))}
+    }) -Accent '#334155'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'card_progress_reading' -Type 'card' -Title 'How to read this result' -X 28 -Y 248 -Width 1224 -Height 84 -QueryState @{
+        Values=@{projections=@((New-Projection 'fact_backlog_day' 'progress_reading' 'Interpretation' -Measure))}
+    }) -ValueSize 15 -Background '#EAF1FF' -Accent '#14263D'),
+    (Set-DecisionStyle (New-ReportVisual -Name 'chart_observed_backlog' -Type 'columnChart' -Title 'Recorded open backlog at each saved date' -X 28 -Y 350 -Width 584 -Height 360 -QueryState @{
+        Category=@{projections=@((New-Projection 'fact_backlog_day' 'observation_date' 'Saved observation date'))}
+        Y=@{projections=@((New-Projection 'fact_backlog_day' 'observed_backlog' 'Recorded open backlog' -Measure))}
+    })),
+    (Set-DecisionStyle (New-ReportVisual -Name 'chart_progress_severity' -Type 'barChart' -Title 'Latest snapshot  |  Severity mix' -X 628 -Y 350 -Width 624 -Height 360 -QueryState @{
+        Category=@{projections=@((New-Projection 'dimension_violation_class' 'class_description' 'Severity'))}
+        Y=@{projections=@((New-Projection 'fact_backlog_day' 'latest_severity_backlog' 'Latest open records' -Measure))}
+    })),
+    (New-TextPanel 'note_progress_limits' 'Recorded closures are not proof of physical repairs. Compare observed dates, then confirm the reasons for any change.' 28 730 1224 42 -Size 11)
+)
+Set-SeverityColors ($historyVisuals | Where-Object name -eq 'chart_progress_severity')
+($historyVisuals | Where-Object name -eq 'chart_progress_severity').visual.objects.categoryAxis[0].properties.maxSize=@{expr=@{Literal=@{Value='65D'}}}
+($historyVisuals | Where-Object name -eq 'chart_observed_backlog').visual.query.sortDefinition=@{
+    sort=@(@{field=@{Column=@{Expression=@{SourceRef=@{Entity='fact_backlog_day'}};Property='observation_date'}};direction='Ascending'})
+}
 $operationsVisuals = @(
     (New-ReportVisual -Name 'card_last_load' -Type 'card' -Title 'Latest committed load: UTC' -X 30 -Y 30 -Width 590 -Height 140 -QueryState @{
         Values=@{projections=@((New-Projection 'load_history' 'last_load_utc' 'Last load UTC' -Measure))}
@@ -211,8 +373,9 @@ $healthVisuals = @(
 $reports = @(
     @{name='report_housing_overview';description='Shows official housing findings, building review priorities, and observed backlog changes.';pages=@(
         @{name='page_maintenance_overview';title='Maintenance overview';visuals=$overviewVisuals},
-        @{name='page_building_detail';title='Building detail';visuals=$detailVisuals},
-        @{name='page_observed_history';title='Observed progress';visuals=$historyVisuals}
+        @{name='page_building_detail';title='Building detail';visuals=$detailVisuals;height=800;decisionPage=$true},
+        @{name='page_observed_history';title='Observed progress';visuals=$historyVisuals;height=800;decisionPage=$true},
+        @{name='page_findings_register';title='Findings register';visuals=$findingVisuals}
     )},
     @{name='report_housing_operations';description='Shows committed load results and clearly separated alert demonstration values.';pages=@(
         @{name='page_load_health';title='Load health';visuals=$operationsVisuals},
@@ -222,7 +385,7 @@ $reports = @(
     )}
 )
 
-foreach ($report in $reports) {
+foreach ($report in $reports | Where-Object {$ReportName -eq 'all' -or $_.name -eq $ReportName}) {
     $parts = [Collections.Generic.List[object]]::new()
     Add-ReportPart $parts 'definition.pbir' @{
         '$schema'='https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json'
@@ -244,10 +407,17 @@ foreach ($report in $reports) {
         pageOrder=@($report.pages | ForEach-Object name);activePageName=$report.pages[0].name
     }
     foreach ($page in $report.pages) {
-        Add-ReportPart $parts ("definition/pages/" + $page.name + '/page.json') @{
+        $pageDefinition=@{
             '$schema'='https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.0.0/schema.json'
-            name=$page.name;displayName=$page.title;displayOption='FitToPage';height=720;width=1280
+            name=$page.name;displayName=$page.title;displayOption='FitToPage';height=$(if ($page.height) {$page.height} else {720});width=1280
         }
+        if ($page.decisionPage) {
+            $pageDefinition.objects=@{background=@(@{properties=@{
+                color=@{solid=@{color=@{expr=@{Literal=@{Value="'#F3F6FB'"}}}}}
+                transparency=@{expr=@{Literal=@{Value='0D'}}}
+            }})}
+        }
+        Add-ReportPart $parts ("definition/pages/" + $page.name + '/page.json') $pageDefinition
         foreach ($visual in $page.visuals) {
             Add-ReportPart $parts ("definition/pages/" + $page.name + '/visuals/' + $visual.name + '/visual.json') $visual
         }

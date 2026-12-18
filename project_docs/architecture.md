@@ -70,8 +70,21 @@ Optional billing mode adds two native Web activities through a separate `WebForP
 
 Pipeline health comes from the project's own execution and committed publication records. It does not depend on enabling the tenant data-collection setting used by the deferred native agent.
 
+## Decision-focused business pages
+
+The business report separates the short management view from the detailed findings register:
+
+- **Building detail** combines selection-aware open/class-C counts, urgent-building counts, severity colors, eight priority streets and a short property review queue. The oldest inspection date is a source-record date, not a repair deadline.
+- **Observed progress** uses one column per saved observation, latest severity and an explicit comparison state. A single saved date displays **No comparison yet**, not a fabricated zero change or trend.
+- **Findings register** retains the full official descriptions, identifiers, classes, statuses and inspection dates. These are supporting records rather than the primary decision-page layout.
+
+Class C remains red, class B amber, class A blue and unranked source I gray. Counts and text labels remain visible so color is not the only signal. Original street spellings remain separate; visually similar names are not silently merged.
+
+Additive DAX measures use the existing Gold tables. No calculated Direct Lake column, copied history or new extraction logic is needed for these pages. A reporting-only native release moves the business report and its model without changing notebooks, pipelines, data or schedules.
+
 ## References
 
 - [Fabric medallion architecture](https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture).
 - [Spark Warehouse connector](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-data-warehouse-connector).
 - [Fabric pipeline definitions](https://learn.microsoft.com/en-us/rest/api/fabric/articles/item-management/definitions/datapipeline-definition).
+- [Power BI dashboard design guidance](https://learn.microsoft.com/en-us/power-bi/create-reports/service-dashboards-design-tips).

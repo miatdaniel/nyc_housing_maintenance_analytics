@@ -1,5 +1,31 @@
 # Issues and decisions
 
+## decision_page_clarity
+
+**Observation:** Rendered-value checks pass, but the building-detail page remains dominated by long legal descriptions. The observed-progress page offers little decision context, especially with only one production observation.
+
+**Correction:** Separate property triage from the full findings register. Add explicit KPI cards, consistent severity colors, a top-eight urgent-street chart and a short ranked property queue. Replace the sparse continuous line with categorical columns for actual saved dates, a latest-severity view and a comparison-state card.
+
+**Data safeguards:** Keep the single-date comparison blank numerically and label it **No comparison yet**. Suppress the model's blank severity member rather than displaying a fake category. Show explicit zero counts on selected-property cards where class C is absent.
+
+**Validation:** Development, testing and production SQL/DAX checks cover whole-area, street and property selections, a real no-class-C building and the exact street ranking. A selected-property export displays 421 open records and 164 class-C records for one building; a different real property displays one open record and zero class-C records. Testing compares its two actual dates with a net change of -74. Production correctly displays its one baseline date and **No comparison yet**.
+
+**Release safeguards:** The native reporting-only release verifies both destination bindings and refreshes the model without ingestion. The existing maintenance overview, entire operations report, daily pipeline and monitor pipeline remain definition-equivalent. Production schedules stay off.
+
+**Status:** Resolved; all three environments and actual production screenshots are verified.
+
+## report_connection_normalization
+
+**Observation:** Reporting-only promotion succeeds, but a strict readback check rejects the destination connection string even though it contains the correct model identifier.
+
+**Cause:** Power BI expands `semanticmodelid` into a complete connection string. A second check exposes PowerShell's dictionary-style assignment behavior on `DbConnectionStringBuilder`: assigning `ConnectionString` creates a key rather than parsing the string.
+
+**Correction:** Use the explicit connection-string setter, then compare the parsed `semanticmodelid` exactly. Do not compare the whole normalized string or accept a substring match.
+
+**Verification:** The actual normalized testing response resolves to its expected model, and a different model identifier is rejected.
+
+**Status:** Resolved; the production reporting-only release and its explicit model/report binding checks pass.
+
 ## account_context
 
 **Observation:** The default command-line accounts do not match the project accounts. Cached Microsoft credentials also return no matching capacity in Fabric.

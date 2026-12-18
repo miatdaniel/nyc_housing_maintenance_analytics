@@ -20,7 +20,7 @@ Status: core development, testing and production validation passes. Production i
 | Full development daily pipeline | Passed | Preparation, checked Warehouse publication and report refresh complete in approximately 4 minutes 16 seconds |
 | Full independent testing load | Passed | Fresh API baseline through the testing report completes in approximately 20 minutes 34 seconds |
 | Rendered production overview cards | Passed | The exported PDF displays 71,584, 8,959 and 6,562 beside their exact card titles; SQL and DAX match |
-| Complete report rendering | Passed: all 7 pages | Overview, building detail, observed history, load health, independent checks, private recorded billing and labelled budget tests render |
+| Complete report rendering | Passed: all 8 current pages | Overview, redesigned building detail/progress, separate findings register, load health, independent checks, private recorded billing and labelled budget tests render |
 | Report-only recovery | Passed | Cloud refresh completes in approximately 32 seconds; exit result confirms the Warehouse load is not repeated |
 | Monitoring rules | Passed: 9 focused cases | Budget/forecast boundaries, invalid inputs, billing currencies/credits, the 03:00 UTC freshness boundary and failed/incomplete publications |
 | Independent health-only deployment | Passed: stale-load and recovery runs | A stale publication produces `HOUSING_HEALTH_CHECK_FAILED`; today's incremental load and subsequent independent check complete |
@@ -109,3 +109,19 @@ No example counts or planned tests represent executed processing results.
 - Production SQL, DAX and the exact rendered overview cards reconcile. The rendered health page displays `healthy` and zero quality records awaiting review.
 - All three production notebooks and both production pipelines have zero enabled schedules.
 - Optional billing automation, native notification delivery and the deferred agent are not part of this verified manual operating mode.
+
+## Decision-page visual redesign
+
+18 December 2026:
+
+- The earlier page-value checks do not substitute for visual clarity. The text-heavy building page becomes a severity/priority dashboard; the full official text moves to a separate findings register.
+- Three selected scopes reconcile with SQL in development, testing and production: the covered area, one street and one property. Property cards explicitly show zero where no class-C records exist.
+- The eight urgent-street names, counts and order match an independent SQL aggregation. The chart uses official street spellings without silently merging similar names.
+- For the selected property at 185 Park Hill Avenue, the exported page shows 421 open records, 164 class-C records and one building with class-C records.
+- A different real property's filtered export shows one open record, zero class-C records and zero class-C buildings, not blank urgency cards.
+- The two actual development/testing dates compare 71,658 with 71,584 open records: a net recorded change of -74, not a claim that 74 repairs occur.
+- Production has one real observation. Its new progress page displays 71,584 latest open records, 8,959 latest class-C records, one saved date and **No comparison yet**. No earlier balances or zero-change comparison are fabricated.
+- Exported production pages are visually inspected for readable, untruncated severity labels, consistent colors, exact KPI values and dated categorical columns. The model's blank severity member is not presented as a real category.
+- The full findings register renders and retains the original descriptions and identifiers.
+- Native reporting-only promotion moves just the model and business report. The maintenance overview, entire operations report and both pipeline definitions remain equivalent before/after, and all production schedules remain off.
+- Target report/model definitions are retained privately before promotion. Source and previews contain no private connection state, contacts or financial amounts.

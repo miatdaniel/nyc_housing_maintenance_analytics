@@ -38,6 +38,14 @@ Production promotion requires the explicit `-ApproveProduction` switch. Definiti
 
 Releasing a definition does not change schedules. Keep the approved release mode visible in the handover, and configure recurring execution separately only after explicit approval.
 
+### Reporting-only updates
+
+Use the release helper's `-ReportingOnly` switch for business-report and measure changes. It saves the existing target report/model definitions privately, promotes only those two items, rebinds them to the destination Warehouse and checks both bindings. Production still requires explicit approval.
+
+Run the publication notebook in `refresh_only` mode afterward; do not repeat ingestion for a visual change. Run [the decision-page checks](../project_tests/test_report_decisions.ps1) to reconcile the all-area, selected-street and selected-property cards, a real zero-class-C property, the top-eight street ranking and the latest actual observation comparison.
+
+Inspect both unfiltered and property-filtered exports. A PDF that merely opens is not proof of readable labels, useful visual hierarchy or correct filter behavior. The export helper accepts `-FilterExpression` using the supported Power BI URL-filter syntax.
+
 ## Failed source or quality check
 
 1. Open the failed activity and inspect its explicit error.

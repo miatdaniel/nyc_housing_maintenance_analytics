@@ -11,7 +11,7 @@ run_mode = "load"
 replay_run_id = ""
 
 # %% [markdown]
-# ## Read the run settings
+# ## 1. Read the run settings
 # Settings identify this environment, not another workspace. Source dates remain
 # dates; logs and source update timestamps use UTC.
 
@@ -76,7 +76,7 @@ source_specs = {
 }
 
 # %% [markdown]
-# ## Define the data checks
+# ## 2. Define the building and violation checks
 # Required identifiers, recognized status codes, and valid supplied dates protect
 # reporting. Optional missing dates remain unknown. Class I remains unranked rather
 # than receiving an invented hazard level.
@@ -87,82 +87,8 @@ def source_schema(source_name):
     return T.StructType([T.StructField(name, T.StringType(), True) for name in fields])
 
 
-def add_business_hash(frame):
-    columns = sorted(
-        name for name in frame.columns
-        if not name.startswith("_") and name not in {"failure_reason", "source_updated_at", "row_hash"}
-    )
-    return frame.withColumn("row_hash", F.sha2(F.to_json(F.struct(*columns)), 256))
-
-
-def prepare_records(raw, source_name):
-    raw = raw.withColumn("_raw_record", F.to_json(F.struct(*raw.columns)))
-    raw = raw.withColumn("_source_time", F.col("source_updated_at"))
-    common = [
-        F.expr("try_cast(buildingid as bigint)").alias("building_id"),
-        F.expr("try_cast(source_updated_at as timestamp)").alias("source_updated_at"),
-        F.col("_raw_record"),
-        F.col("_source_time"),
-        F.expr("try_cast(boroid as int)").alias("_borough_id"),
-    ]
-    if source_name == "buildings":
-        checked = raw.select(
-            *common,
-            F.upper(F.trim("boro")).alias("borough"),
-            F.trim("housenumber").alias("house_number"),
-            F.trim("streetname").alias("street_name"),
-            F.trim("zip").alias("postal_code"),
-            F.trim("dobbuildingclass").alias("building_type"),
-            F.expr("try_cast(legalclassa as bigint)").alias("residential_units"),
-            F.lower(F.trim("recordstatus")).alias("source_record_status"),
-            F.lit("building dataset").alias("building_record_source"),
-            F.col("legalclassa").alias("_units_text"),
-        )
-        key = "building_id"
-        checks = [
-            (F.col("borough").isNull(), "The borough name is missing."),
-            (
-                F.col("_units_text").isNotNull() & F.col("residential_units").isNull(),
-                "The supplied residential unit count is not a whole number.",
-            ),
-        ]
-    else:
-        checked = raw.select(
-            *common,
-            F.expr("try_cast(violationid as bigint)").alias("violation_id"),
-            F.upper(F.trim("class")).alias("source_class"),
-            F.lower(F.trim("violationstatus")).alias("_status_text"),
-            F.when(F.lower(F.trim("violationstatus")) == "open", F.lit("open"))
-            .when(F.lower(F.trim("violationstatus")) == "close", F.lit("closed"))
-            .alias("record_status"),
-            F.expr("try_cast(substring(inspectiondate, 1, 10) as date)").alias("inspection_date"),
-            F.expr("try_cast(substring(currentstatusdate, 1, 10) as date)").alias("status_date"),
-            F.expr("try_cast(substring(originalcorrectbydate, 1, 10) as date)").alias("original_deadline"),
-            F.col("inspectiondate").alias("_inspection_text"),
-            F.col("currentstatusdate").alias("_status_date_text"),
-            F.col("originalcorrectbydate").alias("_deadline_text"),
-            F.trim("ordernumber").alias("order_code"),
-            F.col("novdescription").alias("violation_description"),
-        )
-        key = "violation_id"
-        checks = [
-            (F.col("violation_id").isNull() | (F.col("violation_id") <= 0), "The violation identifier is missing or invalid."),
-            (F.col("source_class").isNull() | ~F.col("source_class").isin("A", "B", "C", "I"), "The source class is not recognized."),
-            (F.col("record_status").isNull(), "The source open or closed status is not recognized."),
-            (F.col("_inspection_text").isNotNull() & F.col("inspection_date").isNull(), "The supplied inspection date is invalid."),
-            (F.col("_status_date_text").isNotNull() & F.col("status_date").isNull(), "The supplied status date is invalid."),
-            (F.col("_deadline_text").isNotNull() & F.col("original_deadline").isNull(), "The supplied deadline date is invalid."),
-            (F.length(F.encode("violation_description", "UTF-8")) > 8000, "The description exceeds the reporting column size."),
-        ]
-    checks.extend([
-        (F.col("building_id").isNull() | (F.col("building_id") <= 0), "The building identifier is missing or invalid."),
-        (F.col("source_updated_at").isNull(), "The source update timestamp is missing or invalid."),
-        (F.col("_borough_id").isNull() | (F.col("_borough_id") != int(settings["borough_id"])), "The record is outside the agreed borough."),
-    ])
-    checked = checked.withColumn(
-        "failure_reason", F.concat_ws(" ", *[F.when(condition, message) for condition, message in checks])
-    )
-    checked = add_business_hash(checked)
+def split_quality_results(checked, source_name, key, columns):
+    """Keep accepted rows and describe every rejected row, including duplicates."""
     duplicate_keys = checked.groupBy(key).count().where(F.col("count") > 1).select(key)
     checked = checked.join(duplicate_keys.withColumn("_duplicate", F.lit(True)), key, "left")
     checked = checked.withColumn(
@@ -182,19 +108,119 @@ def prepare_records(raw, source_name):
         F.lit(None).cast("string").alias("resolution_note"),
         F.lit(None).cast("string").alias("resolution_run_id"),
     )
-    if source_name == "buildings":
-        columns = [
-            "building_id", "borough", "house_number", "street_name", "postal_code",
-            "building_type", "residential_units", "source_record_status", "building_record_source", "source_updated_at", "row_hash",
-        ]
-    else:
-        columns = [
-            "violation_id", "building_id", "source_class", "record_status", "inspection_date",
-            "status_date", "original_deadline", "order_code", "violation_description", "source_updated_at", "row_hash",
-        ]
     return accepted.select(*columns), rejected
 
 
+# %% [markdown]
+# ### Check building records
+# The selected fields and each rejection rule appear together. The change
+# fingerprint includes the listed business fields, but not download metadata.
+# A verified violation address uses the same checks with explicit provenance.
+
+# %%
+def prepare_buildings(raw, building_record_source="building dataset"):
+    raw = raw.withColumn("_raw_record", F.to_json(F.struct(*raw.columns)))
+    buildings = raw.select(
+        F.expr("try_cast(buildingid as bigint)").alias("building_id"),
+        F.expr("try_cast(source_updated_at as timestamp)").alias("source_updated_at"),
+        F.upper(F.trim("boro")).alias("borough"),
+        F.trim("housenumber").alias("house_number"),
+        F.trim("streetname").alias("street_name"),
+        F.trim("zip").alias("postal_code"),
+        F.trim("dobbuildingclass").alias("building_type"),
+        F.expr("try_cast(legalclassa as bigint)").alias("residential_units"),
+        F.lower(F.trim("recordstatus")).alias("source_record_status"),
+        F.lit(building_record_source).alias("building_record_source"),
+        F.col("legalclassa").alias("_units_text"),
+        F.expr("try_cast(boroid as int)").alias("_borough_id"),
+        F.col("_raw_record"),
+    )
+    buildings = buildings.withColumn("failure_reason", F.concat_ws(" ",
+        F.when(F.col("borough").isNull(), "The borough name is missing."),
+        F.when(F.col("_units_text").isNotNull() & F.col("residential_units").isNull(),
+               "The supplied residential unit count is not a whole number."),
+        F.when(F.col("building_id").isNull() | (F.col("building_id") <= 0),
+               "The building identifier is missing or invalid."),
+        F.when(F.col("source_updated_at").isNull(), "The source update timestamp is missing or invalid."),
+        F.when(F.col("_borough_id").isNull() | (F.col("_borough_id") != int(settings["borough_id"])),
+               "The record is outside the agreed borough."),
+    ))
+    buildings = buildings.withColumn("row_hash", F.sha2(F.to_json(F.struct(
+        "borough", "building_id", "building_record_source", "building_type",
+        "house_number", "postal_code", "residential_units", "source_record_status", "street_name",
+    )), 256))
+    return split_quality_results(buildings, "buildings", "building_id", [
+        "building_id", "borough", "house_number", "street_name", "postal_code",
+        "building_type", "residential_units", "source_record_status",
+        "building_record_source", "source_updated_at", "row_hash",
+    ])
+
+
+# %% [markdown]
+# ### Check violation records
+# Source Open and Close values become open and closed. Supplied invalid dates,
+# unknown classes and invalid identifiers remain visible as rejection reasons.
+
+# %%
+def prepare_violations(raw):
+    raw = raw.withColumn("_raw_record", F.to_json(F.struct(*raw.columns)))
+    violations = raw.select(
+        F.expr("try_cast(buildingid as bigint)").alias("building_id"),
+        F.expr("try_cast(source_updated_at as timestamp)").alias("source_updated_at"),
+        F.expr("try_cast(violationid as bigint)").alias("violation_id"),
+        F.upper(F.trim("class")).alias("source_class"),
+        F.when(F.lower(F.trim("violationstatus")) == "open", F.lit("open"))
+        .when(F.lower(F.trim("violationstatus")) == "close", F.lit("closed"))
+        .alias("record_status"),
+        F.expr("try_cast(substring(inspectiondate, 1, 10) as date)").alias("inspection_date"),
+        F.expr("try_cast(substring(currentstatusdate, 1, 10) as date)").alias("status_date"),
+        F.expr("try_cast(substring(originalcorrectbydate, 1, 10) as date)").alias("original_deadline"),
+        F.col("inspectiondate").alias("_inspection_text"),
+        F.col("currentstatusdate").alias("_status_date_text"),
+        F.col("originalcorrectbydate").alias("_deadline_text"),
+        F.trim("ordernumber").alias("order_code"),
+        F.col("novdescription").alias("violation_description"),
+        F.expr("try_cast(boroid as int)").alias("_borough_id"),
+        F.col("_raw_record"),
+    )
+    violations = violations.withColumn("failure_reason", F.concat_ws(" ",
+        F.when(F.col("violation_id").isNull() | (F.col("violation_id") <= 0),
+               "The violation identifier is missing or invalid."),
+        F.when(F.col("source_class").isNull() | ~F.col("source_class").isin("A", "B", "C", "I"),
+               "The source class is not recognized."),
+        F.when(F.col("record_status").isNull(), "The source open or closed status is not recognized."),
+        F.when(F.col("_inspection_text").isNotNull() & F.col("inspection_date").isNull(),
+               "The supplied inspection date is invalid."),
+        F.when(F.col("_status_date_text").isNotNull() & F.col("status_date").isNull(),
+               "The supplied status date is invalid."),
+        F.when(F.col("_deadline_text").isNotNull() & F.col("original_deadline").isNull(),
+               "The supplied deadline date is invalid."),
+        F.when(F.length(F.encode("violation_description", "UTF-8")) > 8000,
+               "The description exceeds the reporting column size."),
+        F.when(F.col("building_id").isNull() | (F.col("building_id") <= 0),
+               "The building identifier is missing or invalid."),
+        F.when(F.col("source_updated_at").isNull(), "The source update timestamp is missing or invalid."),
+        F.when(F.col("_borough_id").isNull() | (F.col("_borough_id") != int(settings["borough_id"])),
+               "The record is outside the agreed borough."),
+    ))
+    violations = violations.withColumn("row_hash", F.sha2(F.to_json(F.struct(
+        "building_id", "inspection_date", "order_code", "original_deadline",
+        "record_status", "source_class", "status_date", "violation_description", "violation_id",
+    )), 256))
+    return split_quality_results(violations, "violations", "violation_id", [
+        "violation_id", "building_id", "source_class", "record_status", "inspection_date",
+        "status_date", "original_deadline", "order_code", "violation_description",
+        "source_updated_at", "row_hash",
+    ])
+
+
+# %% [markdown]
+# ### Update the current Silver table
+# New identifiers are inserted. Changed records update only when their source
+# timestamp is not older. An official building master takes priority over an
+# address obtained from the violation source.
+
+# %%
 def merge_silver(frame, table_name, key):
     if not spark.catalog.tableExists(table_name):
         frame.write.format("delta").mode("errorifexists").saveAsTable(table_name)
@@ -239,7 +265,7 @@ if run_mode == "test":
         ("invalid_supplied_date", [{**valid, "inspectiondate": "not_a_date"}], 0, 1),
         ("duplicate_identifier", [valid, valid], 0, 2),
     ]:
-        good, bad = prepare_records(spark.createDataFrame(rows, source_schema("violations")), "violations")
+        good, bad = prepare_violations(spark.createDataFrame(rows, source_schema("violations")))
         observed_good, observed_bad = good.count(), bad.count()
         assert (observed_good, observed_bad) == (expected_good, expected_bad), label
         tests.append({"test": label, "accepted": observed_good, "rejected": observed_bad, "status": "passed"})
@@ -250,7 +276,7 @@ if run_mode == "test":
     notebookutils.notebook.exit(json.dumps(evidence))
 
 # %% [markdown]
-# ## Download and preserve the source pages
+# ## 3. Download and preserve the source pages
 # A small HTTP section handles the API's pages and preserves each original response.
 # All record preparation uses PySpark. A fixed upper timestamp, explicit page order,
 # source count, and source revision checks protect against incomplete downloads.
@@ -323,23 +349,26 @@ for source_name, spec in source_specs.items():
         raw_folder = f"{bronze}/raw_{source_name}/{run_id}"
         notebookutils.fs.mkdirs(raw_folder)
     selected = ":updated_at as source_updated_at," + ",".join(spec["columns"])
-    received = int(retained_summary["records"]) if run_mode == "replay" else 0
-    page_size = 5000
-    last_key = 0
-    for offset in ([] if run_mode == "replay" else range(0, expected_count, page_size)):
-        response, records = read_source(dataset_id, {
-            "$select": selected, "$where": window + f" AND {spec['key']} > {last_key}",
-            "$order": spec["key"], "$limit": page_size,
-        })
-        if not records:
-            raise ValueError(f"{source_name}: the source ends before the expected record count.")
-        notebookutils.fs.put(f"{raw_folder}/page_{offset:09d}.json", response.text, False)
-        received += len(records)
-        next_key = int(records[-1][spec["key"]])
-        if next_key <= last_key:
-            raise ValueError(f"{source_name}: the source page does not advance its record identifier.")
-        last_key = next_key
-        time.sleep(0.25)
+    if run_mode == "replay":
+        received = int(retained_summary["records"])
+    else:
+        received = 0
+        page_size = 5000
+        last_key = 0
+        for offset in range(0, expected_count, page_size):
+            response, records = read_source(dataset_id, {
+                "$select": selected, "$where": window + f" AND {spec['key']} > {last_key}",
+                "$order": spec["key"], "$limit": page_size,
+            })
+            if not records:
+                raise ValueError(f"{source_name}: the source ends before the expected record count.")
+            notebookutils.fs.put(f"{raw_folder}/page_{offset:09d}.json", response.text, False)
+            received += len(records)
+            next_key = int(records[-1][spec["key"]])
+            if next_key <= last_key:
+                raise ValueError(f"{source_name}: the source page does not advance its record identifier.")
+            last_key = next_key
+            time.sleep(0.25)
     revision_after, _ = source_metadata(dataset_id)
     if received != expected_count or revision_before != revision_after:
         raise ValueError(f"{source_name}: count or source revision changes during extraction; no checkpoint advances.")
@@ -352,41 +381,69 @@ for source_name, spec in source_specs.items():
 notebookutils.fs.put(f"{run_folder}/extraction.json", json.dumps(manifest, indent=2), False)
 
 # %% [markdown]
-# ## Prepare Silver data and keep rejected records
-# Each source record passes the same explicit checks. Required failures preserve
-# their original values and stop publication. Accepted source batches remain
-# available for Gold replay even if Silver completes before the Warehouse.
+# ## 4. Prepare and save the building batch
+# Read the retained building responses, run the building checks and keep any
+# rejected originals for review. A failed check stops here. A successful batch
+# is retained before updating the current Silver table.
 
 # %%
-for source_name, spec in source_specs.items():
-    source_info = manifest["sources"][source_name]
-    if source_info["received_count"]:
-        raw = spark.read.schema(source_schema(source_name)).option("multiLine", True).json(
-            source_info["raw_folder"] + "/page_*.json"
+building_info = manifest["sources"]["buildings"]
+if building_info["received_count"]:
+    raw_buildings = spark.read.schema(source_schema("buildings")).option("multiLine", True).json(
+        building_info["raw_folder"] + "/page_*.json"
+    )
+else:
+    raw_buildings = spark.createDataFrame([], source_schema("buildings"))
+buildings, building_issues = prepare_buildings(raw_buildings)
+building_count = buildings.count()
+building_issue_count = building_issues.count()
+if building_count + building_issue_count != building_info["received_count"]:
+    raise ValueError("buildings: accepted and rejected counts do not reconcile to the downloaded records.")
+if building_issue_count:
+    building_issues.write.format("delta").mode("append").saveAsTable("data_quality_rejected_rows")
+    raise ValueError(f"buildings: {building_issue_count} records require review in data_quality_rejected_rows.")
+building_candidate = f"{run_folder}/candidate_buildings"
+buildings.write.format("delta").mode("errorifexists").save(building_candidate)
+if spark.catalog.tableExists("silver_building"):
+    if "building_record_source" not in spark.table("silver_building").columns:
+        spark.sql("ALTER TABLE silver_building ADD COLUMNS (building_record_source STRING)")
+        DeltaTable.forName(spark, "silver_building").update(
+            condition=F.col("building_record_source").isNull(),
+            set={"building_record_source": F.lit("building dataset")},
         )
-    else:
-        raw = spark.createDataFrame([], source_schema(source_name))
-    accepted, rejected = prepare_records(raw, source_name)
-    rejected_count = rejected.count()
-    accepted_count = accepted.count()
-    if accepted_count + rejected_count != source_info["received_count"]:
-        raise ValueError(f"{source_name}: accepted and rejected counts do not reconcile to the downloaded records.")
-    if rejected_count:
-        rejected.write.format("delta").mode("append").saveAsTable("data_quality_rejected_rows")
-        raise ValueError(f"{source_name}: {rejected_count} records require review in data_quality_rejected_rows.")
-    candidate_path = f"{run_folder}/candidate_{source_name}"
-    accepted.write.format("delta").mode("errorifexists").save(candidate_path)
-    if source_name == "buildings" and spark.catalog.tableExists(spec["table"]):
-        if "building_record_source" not in spark.table(spec["table"]).columns:
-            spark.sql("ALTER TABLE silver_building ADD COLUMNS (building_record_source STRING)")
-            DeltaTable.forName(spark, spec["table"]).update(
-                condition=F.col("building_record_source").isNull(),
-                set={"building_record_source": F.lit("building dataset")},
-            )
-    merge_silver(accepted, spec["table"], "building_id" if source_name == "buildings" else "violation_id")
-    source_info["accepted_count"] = accepted_count
-    source_info["candidate_count"] = accepted_count
-    source_info["candidate_path"] = candidate_path
+merge_silver(buildings, "silver_building", "building_id")
+building_info["accepted_count"] = building_count
+building_info["candidate_count"] = building_count
+building_info["candidate_path"] = building_candidate
+
+# %% [markdown]
+# ## 5. Prepare and save the violation batch
+# Apply the violation checks to the retained responses. Keep accepted and rejected
+# counts balanced with the download, retain the accepted batch, then update Silver.
+# The Warehouse still has its previous successful checkpoint.
+
+# %%
+violation_info = manifest["sources"]["violations"]
+if violation_info["received_count"]:
+    raw_violations = spark.read.schema(source_schema("violations")).option("multiLine", True).json(
+        violation_info["raw_folder"] + "/page_*.json"
+    )
+else:
+    raw_violations = spark.createDataFrame([], source_schema("violations"))
+violations, violation_issues = prepare_violations(raw_violations)
+violation_count = violations.count()
+violation_issue_count = violation_issues.count()
+if violation_count + violation_issue_count != violation_info["received_count"]:
+    raise ValueError("violations: accepted and rejected counts do not reconcile to the downloaded records.")
+if violation_issue_count:
+    violation_issues.write.format("delta").mode("append").saveAsTable("data_quality_rejected_rows")
+    raise ValueError(f"violations: {violation_issue_count} records require review in data_quality_rejected_rows.")
+violation_candidate = f"{run_folder}/candidate_violations"
+violations.write.format("delta").mode("errorifexists").save(violation_candidate)
+merge_silver(violations, "silver_violation", "violation_id")
+violation_info["accepted_count"] = violation_count
+violation_info["candidate_count"] = violation_count
+violation_info["candidate_path"] = violation_candidate
 
 missing_ids = (
     spark.table("silver_violation").select("building_id").distinct()
@@ -402,7 +459,7 @@ if len(reference_keys) > 1000:
     raise ValueError("More than 1,000 building references need review; no automatic large reference repair runs.")
 
 # %% [markdown]
-# ## Resolve only verified source coverage gaps
+# ## 6. Resolve only verified source coverage gaps
 # Some official violations refer to IDs absent from the building dataset.
 # The approved rule uses an address only when the official violation records agree
 # on one address for that exact ID. Missing building details remain unknown, and the
@@ -410,7 +467,7 @@ if len(reference_keys) > 1000:
 
 # %%
 if reference_keys:
-    affected = raw.withColumn("building_id", F.expr("try_cast(buildingid as bigint)")).join(missing_ids, "building_id", "inner")
+    affected = raw_violations.withColumn("building_id", F.expr("try_cast(buildingid as bigint)")).join(missing_ids, "building_id", "inner")
     reference_rejections = affected.select(
         F.lit(run_id).alias("run_id"), F.lit("violations").alias("source_name"),
         F.col("violationid").alias("source_key"),
@@ -450,13 +507,13 @@ if reference_keys:
         **row, "boroid": str(settings["borough_id"]), "dobbuildingclass": None,
         "legalclassa": None, "recordstatus": None,
     } for row in addresses]
-    enriched, reference_errors = prepare_records(
-        spark.createDataFrame(reference_rows, source_schema("buildings")), "buildings"
+    enriched, reference_errors = prepare_buildings(
+        spark.createDataFrame(reference_rows, source_schema("buildings")),
+        building_record_source="violation dataset",
     )
     if reference_errors.limit(1).count():
         reference_errors.write.format("delta").mode("append").saveAsTable("data_quality_rejected_rows")
         raise ValueError("The reference address fails the same building validation rules.")
-    enriched = add_business_hash(enriched.withColumn("building_record_source", F.lit("violation dataset")))
     merge_silver(enriched, "silver_building", "building_id")
     building_info = manifest["sources"]["buildings"]
     original_candidate = spark.read.format("delta").load(building_info["candidate_path"])
@@ -474,9 +531,16 @@ if reference_keys:
         },
     )
 
+# %% [markdown]
+# ## 7. Hand the checked batch to publication
+# The manifest records the retained batch locations and counts. The next notebook
+# publishes that exact batch; this notebook never advances the Warehouse checkpoint.
+
+# %%
 manifest["status"] = "silver_validated"
 notebookutils.fs.put(f"{run_folder}/manifest.json", json.dumps(manifest, indent=2), False)
-print(json.dumps({"run_id": run_id, "status": manifest["status"], "sources": {
-    name: info["accepted_count"] for name, info in manifest["sources"].items()
-}}, indent=2))
+print(json.dumps({
+    "run_id": run_id, "status": manifest["status"],
+    "sources": {"buildings": building_count, "violations": violation_count},
+}, indent=2))
 notebookutils.notebook.exit(json.dumps({"run_id": run_id, "manifest_path": f"{run_folder}/manifest.json"}))

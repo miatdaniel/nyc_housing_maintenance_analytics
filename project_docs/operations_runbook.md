@@ -38,6 +38,16 @@ Production promotion requires the explicit `-ApproveProduction` switch. Definiti
 
 Releasing a definition does not change schedules. Keep the approved release mode visible in the handover, and configure recurring execution separately only after explicit approval.
 
+### Preparation changes
+
+Keep the current production definition before replacing a preparation notebook. Check a candidate against the same retained raw files with [the preparation comparison notebook](../project_tests/notebook_preparation_checks.py). It compares accepted schemas, every field, change fingerprints and rejected originals/reasons; only execution-time rejection timestamps are excluded.
+
+The comparison is read-only. Follow it with the normal rule tests and real development/testing pipelines, including a repeated run, integrity checks, reporting reconciliation and independent monitoring.
+
+Run publication fixtures only in a separate empty Warehouse. The fixture script refuses a populated business Warehouse; never clear project tables to make that check run.
+
+Do not promote a candidate merely because its syntax or row counts match. A release must retain the recorded values, source-reference priority, rejection history and successful-checkpoint behavior.
+
 ### Reporting-only updates
 
 Use the release helper's `-ReportingOnly` switch for business-report and measure changes. It saves the existing target report/model definitions privately, promotes only those two items, rebinds them to the destination Warehouse and checks both bindings. Production still requires explicit approval.

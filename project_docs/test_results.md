@@ -125,3 +125,19 @@ No example counts or planned tests represent executed processing results.
 - The full findings register renders and retains the original descriptions and identifiers.
 - Native reporting-only promotion moves just the model and business report. The maintenance overview, entire operations report and both pipeline definitions remain equivalent before/after, and all production schedules remain off.
 - Target report/model definitions are retained privately before promotion. Source and previews contain no private connection state, contacts or financial amounts.
+
+## Preparation candidate verification
+
+18 December 2026:
+
+- The preparation code separates building and violation transformations and saves each source batch in its own numbered step. The input parameters, output fields, review-record format and publication manifest remain compatible.
+- Pylance and standard-library syntax checks pass.
+- The candidate and preserved implementation process the same 22,481 retained buildings and 194,296 retained violations. Every accepted value, field order, type, nullability and business fingerprint matches.
+- Empty batches, 12 retained official reference addresses and 31 isolated fixture records also match. Fixtures cover invalid identifiers, duplicate and missing identifiers, classes/statuses, supplied dates, unit counts and UTF-8 description boundaries.
+- Rejected original payloads, identifiers, reasons and review states match. Execution-time `rejected_at` values are intentionally excluded from equality checks.
+- The HTTP request functions, source schema function, Silver merge rules and bounded page-loop body remain unchanged.
+- The normal five rule cases pass through the published candidate notebook in both Development and Test.
+- Both environments complete two real daily pipeline runs, including Warehouse publication and report refresh. Current integrity checks pass after each of the four runs.
+- Both independent monitoring pipelines complete. Their current SQL/reporting values, real-date comparisons, filtered property figures and top-eight street ranks reconcile.
+- The seven publication cases pass in a separate empty temporary Warehouse, including insertion, identical publication rerun, old-record updates, reference/master priority, rollback and stale-checkpoint rejection. The exact temporary Warehouse is removed afterward.
+- Production's preparation source, Lakehouse bindings, business publication and disabled schedules remain unchanged. Production deployment is a separate approval gate.

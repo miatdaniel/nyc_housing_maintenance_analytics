@@ -8,6 +8,8 @@ The core solution is validated in development, testing and production for manual
 
 Native dev-to-test-to-production promotion, independent production data loading, Warehouse integrity, reporting and health checks pass. All eight current report pages render, including the redesigned decision pages and separate findings register; a real scheduled testing run also passes. Production schedules remain off under the approved release-only mode. Native alert delivery, optional automatic billing and the tenant-gated agent are not enabled.
 
+The preparation changes on this branch pass exact-record comparisons and complete repeated runs in Development and Test. Production keeps its previous preparation definition until a separate release approval.
+
 ## Data flow
 
 ```text

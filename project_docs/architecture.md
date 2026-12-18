@@ -54,6 +54,20 @@ The pipeline orchestrates the notebooks. This keeps the source API logic visible
 
 The approved reference rule handles exact building IDs absent from the master source. One consistent official violation address can supply the address, with explicit provenance and unknown master details. The issue log records the original gap and its verification.
 
+### Preparation steps
+
+The preparation notebook keeps the two sources separate:
+
+1. Read the environment settings.
+2. Define building checks and violation checks beside their field transformations.
+3. Retain the bounded source downloads.
+4. Check and save the building batch.
+5. Check and save the violation batch.
+6. Resolve only the approved, verified address-reference gaps.
+7. Save the batch manifest for publication.
+
+The building and violation functions list their business fingerprint fields explicitly. Download metadata does not change those fingerprints. Duplicate handling and review-record formatting remain shared, while the actual business checks stay visible in their corresponding preparation functions.
+
 ## Publication and releases
 
 Fabric deployment pipelines promote approved definitions between environments. The portfolio repository has no production deployment credential or automatic Fabric deployment connection.

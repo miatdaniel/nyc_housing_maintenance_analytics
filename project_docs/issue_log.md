@@ -102,18 +102,6 @@
 
 **Status:** Resolved and runtime rollback verified.
 
-## native_agent_data_collection
-
-**Observation:** The native monitoring item is created, but the enable operation returns `WSMDataCollectionDisabledByTenantAdmin`.
-
-**Cause:** The Fabric tenant's `Allow monitoring data collection` setting is off.
-
-**Response:** A Development-only investigation side test is approved on 18 December 2026. Activation again returns the tenant-policy error. A temporary change to the single monitoring setting is separately approved, but the current API sign-in lacks the admin scope and the user cannot change that setting in the portal. No tenant setting or role is changed; collection remains disabled.
-
-**Impact:** The monitoring item is not proof of active telemetry or working agent diagnosis. Normal project load/checkpoint records remain part of the application.
-
-**Status:** Blocked pending an existing Fabric tenant administrator. No controlled failure or agent investigation is executed, and the side test is not marked as passed. Production, schedules and the existing data flow remain unchanged.
-
 ## verified_building_reference_gap
 
 **Observation:** The first complete download contains 22,481 building records and 194,296 violation records. The Silver relationship gate finds 285 violations referencing 12 building IDs absent from the building dataset. Of those violations, 56 are recorded open.
@@ -194,7 +182,7 @@
 
 **Why:** A deliberate operational test must expose its own reason rather than resemble a Spark engine fault.
 
-**Verification:** The native test pipeline succeeds below the boundary and produces `EXPECTED_BUDGET_TEST_THRESHOLD` for both actual and forecast values exactly at 85 percent. No messages are sent.
+**Verification:** The native test pipeline succeeds below the boundary and produces `EXPECTED_BUDGET_TEST_THRESHOLD` for both actual and forecast values exactly at 85 percent.
 
 **Status:** Resolved and complete pipeline tests passed.
 

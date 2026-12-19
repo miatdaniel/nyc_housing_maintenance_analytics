@@ -1,6 +1,6 @@
 # Test results
 
-Status: core development, testing and production validation passes. Production is approved for manual operation only; schedules and deferred features are identified separately.
+Status: core development, testing and production validation passes. Production is approved for manual operation only; recurring schedules and optional billing are identified separately.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -16,8 +16,6 @@ Status: core development, testing and production validation passes. Production i
 | Complete operational release | Passed: 11 dev-to-test items | Health monitoring, all notebook attachments and both pipelines' environment bindings pass |
 | Native scheduled execution | Passed in testing | A new run reports `invokeType=Scheduled` and completes in approximately 5 minutes 3 seconds; its exact temporary UTC schedule is removed |
 | Reporting semantic model | Passed: SQL and DAX reconciliation | Three business measures match the development Warehouse |
-| Native monitoring data collection | Blocked by tenant setting | Agent work is deferred; no tenant setting changes |
-| Native agent investigation side test | Blocked before execution | On 18 December, approved Development activation is rejected by tenant policy; the current admin API scope and portal access cannot change that policy. Collection stays off and no agent diagnosis is claimed |
 | Full development daily pipeline | Passed | Preparation, checked Warehouse publication and report refresh complete in approximately 4 minutes 16 seconds |
 | Full independent testing load | Passed | Fresh API baseline through the testing report completes in approximately 20 minutes 34 seconds |
 | Rendered production overview cards | Passed | The exported PDF displays 71,584, 8,959 and 6,562 beside their exact card titles; SQL and DAX match |
@@ -25,11 +23,10 @@ Status: core development, testing and production validation passes. Production i
 | Report-only recovery | Passed | Cloud refresh completes in approximately 32 seconds; exit result confirms the Warehouse load is not repeated |
 | Monitoring rules | Passed: 9 focused cases | Budget/forecast boundaries, invalid inputs, billing currencies/credits, the 03:00 UTC freshness boundary and failed/incomplete publications |
 | Independent health-only deployment | Passed: stale-load and recovery runs | A stale publication produces `HOUSING_HEALTH_CHECK_FAILED`; today's incremental load and subsequent independent check complete |
-| Isolated budget test pipeline | Passed: 3 cloud cases | 84.99 percent succeeds; 85 percent actual and 85 percent forecast produce the exact named test failure, without messages |
+| Isolated budget test pipeline | Passed: 3 cloud cases | 84.99 percent succeeds; 85 percent actual and 85 percent forecast produce the exact named test failure; business data and Azure budgets stay unchanged |
 | Native HTTP connection and output shape | Passed | `WebForPipeline` reads official public metadata; a following activity verifies the JSON root; temporary test resources are removed |
 | Real billing persistence | Passed: authenticated API test | Fresh actual/forecast responses produce one Warehouse billing observation and a completed report refresh; financial amounts stay private |
 | Native automated billing connection | Pending | Separate connection authorization and native pipeline integration remain separate from the manual API test |
-| Native scheduled-run alert delivery | Not configured | A tested failure is not delivery proof; configure and verify delivery only with separately approved schedules |
 | Production schedules | Intentionally off | Release-only approval; all three production notebooks and both pipelines have zero enabled schedules |
 | Independent production baseline | Passed | Production loads its own official source records; full daily pipeline completes in approximately 10 minutes 55 seconds |
 | Production integrity and health | Passed | Gold integrity checks pass; independent monitoring completes and the rendered report shows healthy with zero pending quality records |
@@ -60,9 +57,9 @@ Status: core development, testing and production validation passes. Production i
 - This test validates parsing, persistence and reporting. It does not prove an unattended billing connection or a scheduled run.
 - The below-threshold cloud notebook returns `alert_condition=false` for 84.99 percent.
 - Throwing the deliberate 85 percent failure inside Spark produces a generic session-cancellation reason. The corrected test pipeline verifies a successful 84.99 percent case and the exact named failures at 85 percent actual and forecast.
-- No budget-test pipeline contains a message activity. No test changes an Azure budget or housing business records.
+- No test changes an Azure budget or housing business records.
 
-These checks do not prove native notification delivery, unattended billing or agent diagnosis. Later sections record the separately executed release, rendering and scheduler checks.
+These checks validate the recorded manual billing test, not unattended billing. Later sections record the separately executed release, rendering and scheduler checks.
 
 No example counts or planned tests represent executed processing results.
 
@@ -109,7 +106,7 @@ No example counts or planned tests represent executed processing results.
 - Independent production monitoring completes from 08:31:09 to 08:33:10 UTC.
 - Production SQL, DAX and the exact rendered overview cards reconcile. The rendered health page displays `healthy` and zero quality records awaiting review.
 - All three production notebooks and both production pipelines have zero enabled schedules.
-- Optional billing automation, native notification delivery and the deferred agent are not part of this verified manual operating mode.
+- Recurring schedules and automatic billing are separate from this verified manual operating mode.
 
 ## Decision-page visual redesign
 

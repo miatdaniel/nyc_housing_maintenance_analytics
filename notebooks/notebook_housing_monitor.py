@@ -133,8 +133,7 @@ if run_mode == "budget_demo":
 
 # %% [markdown]
 # ## Observe the daily pipeline independently
-# Reading the project's own job status does not enable tenant diagnostic collection
-# or replace the deferred native agent. The check compares the latest committed
+# The check reads the project's job status and compares the latest committed
 # publication with the agreed 02:00 UTC run and one-hour completion window.
 
 # %%

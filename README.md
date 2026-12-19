@@ -39,7 +39,7 @@ History grows with successful daily observations. One saved date is a starting p
 
 ## Current status
 
-The core flow is tested end to end in all three environments. Runs are manual and schedules are off. Automatic alert delivery, billing updates and the agent are not enabled.
+The core flow and reports are validated end to end in Development, Test and Production. Runs are manual and schedules are off. Automatic billing updates are separate from this completed manual operating mode.
 
 ## More information
 

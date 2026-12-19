@@ -1,6 +1,6 @@
 {
   "properties": {
-    "description": "Checks labelled budget inputs and creates an explicit test-only failure at the 85 percent actual or forecast threshold. Does not send messages or change budgets.",
+    "description": "Checks labelled budget inputs and creates an explicit test-only failure at the 85 percent actual or forecast threshold. Does not change budgets.",
     "concurrency": 1,
     "parameters": {
       "test_budget": {"type": "String", "defaultValue": "100"},
@@ -28,7 +28,7 @@
       },
       {
         "name": "check_test_threshold",
-        "description": "Turns a true test condition into a named pipeline failure without crashing Spark or sending a notification.",
+        "description": "Turns a true test condition into a named pipeline failure without crashing Spark.",
         "type": "IfCondition",
         "dependsOn": [{"activity": "calculate_test_condition", "dependencyConditions": ["Succeeded"]}],
         "typeProperties": {
@@ -36,12 +36,12 @@
           "ifTrueActivities": [
             {
               "name": "expected_budget_test_failure",
-              "description": "Records the deliberate test-only threshold failure; does not alter spending, housing records or recipients.",
+              "description": "Records the deliberate test-only threshold failure; does not alter spending or housing records.",
               "type": "Fail",
               "dependsOn": [],
               "typeProperties": {
                 "errorCode": "EXPECTED_BUDGET_TEST_THRESHOLD",
-                "message": "TEST ONLY: the labelled actual or forecast percentage reaches 85 percent. No message is sent."
+                "message": "TEST ONLY: the labelled actual or forecast percentage reaches 85 percent."
               }
             }
           ],

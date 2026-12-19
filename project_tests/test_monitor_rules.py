@@ -1,4 +1,4 @@
-"""Check budget boundaries without starting Spark or sending notifications."""
+"""Check budget boundaries without starting Spark."""
 
 import ast
 import json

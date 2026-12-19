@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Creates native project monitoring with the approved advisory investigation capability.
+Creates native workspace diagnostics for the project.
 #>
 param(
     [Parameter(Mandatory)][string]$SubscriptionId,
@@ -19,7 +19,7 @@ if ($matches.Count -eq 0) {
     $content = Get-Content -LiteralPath "$PSScriptRoot\..\fabric_items\monitoring_housing.json" -Raw
     $item = Invoke-FabricRequest -Method POST -Path "workspaces/$($target.workspace_id)/monitoringItems" -SubscriptionId $SubscriptionId -Body @{
         displayName = $name
-        description = 'Collects housing project execution signals and supports evidence-based failure investigation.'
+        description = 'Collects housing project execution signals in workspace diagnostics.'
         folderId = $target.folder_id
         definition = @{
             format = 'MonitoringV1'

@@ -89,14 +89,14 @@ $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($content | 
 $definition = @{ parts = @(@{ path='pipeline-content.json'; payload=$payload; payloadType='InlineBase64' }) }
 $name = 'pipeline_housing_' + $Kind
 $description = if ($Kind -eq 'daily') {
-    'Loads new and changed housing records each night, checks data quality, and publishes the reporting tables.'
+    'Loads new and changed housing records, checks data quality, and publishes the reporting tables.'
 } elseif ($Kind -eq 'monitor') {
     if ($BillingConnectionId) {
         'Checks project health and reported capacity spending through the separately authorized billing connection.'
     } else {
         'Independently checks daily publication freshness and unresolved quality records, then refreshes the operational report.'
     }
-} else {'Checks labelled actual and forecast budget thresholds in isolation; sends no messages and changes no budgets.'}
+} else {'Checks labelled actual and forecast budget thresholds in isolation; changes no budgets.'}
 $matches = @(Get-FabricCollection -Path "workspaces/$($target.workspace_id)/items" -SubscriptionId $SubscriptionId |
     Where-Object { $_.type -eq 'DataPipeline' -and $_.displayName -eq $name })
 if ($matches.Count -gt 1) { throw 'The housing pipeline name is ambiguous.' }

@@ -20,12 +20,12 @@ The workspaces use the approved existing capacity. Workspace separation does not
 | `pipeline_housing_daily` | Runs preparation before publication with the same run identifier |
 | `notebook_housing_monitor` | Records daily-pipeline health; separate modes validate private billing responses and labelled budget-test conditions |
 | `pipeline_housing_monitor` | Checks publication freshness and unresolved quality records independently; optional billing requires its own authorized connection |
-| `pipeline_housing_budget_test` | Tests exact actual/forecast budget boundaries without sending messages or changing budgets |
+| `pipeline_housing_budget_test` | Tests exact actual/forecast budget boundaries separately from business data and real budgets |
 | `report_housing_overview` | Shows recorded open violations, class-C counts and buildings for maintenance review |
 | `report_housing_operations` | Shows observed history, publication and quality status, labelled tests and private capacity billing |
 
 ```text
-scheduled pipeline
+pipeline run
   -> bounded API extraction
   -> Bronze response files and completeness checks
   -> PySpark preparation and Silver checks
@@ -72,17 +72,15 @@ The building and violation functions list their business fingerprint fields expl
 
 Fabric deployment pipelines promote approved definitions between environments. The portfolio repository has no production deployment credential or automatic Fabric deployment connection.
 
-Native pipeline health-agent and alert configuration remain subject to actual tenant support and explicit verification.
-
 ## Independent monitoring and privacy
 
 The agreed recurring times are 02:00 UTC for the daily load and 03:00 UTC for independent monitoring. The approved production operating mode is release-only: both schedules remain off. Manual production loading and monitoring pass.
 
-Health-only mode needs no additional connection. It records the daily job state, checks the last committed load against the 02:00 UTC publication window and counts unresolved quality records. The pipeline exposes `HOUSING_HEALTH_CHECK_FAILED` when the check needs attention. Native scheduled-run failure notifications remain a separate configuration and verification step.
+Health-only mode needs no additional connection. It records the daily job state, checks the last committed load against the 02:00 UTC publication window and counts unresolved quality records. The pipeline exposes `HOUSING_HEALTH_CHECK_FAILED` when the check needs attention.
 
 Optional billing mode adds two native Web activities through a separate `WebForPipeline` connection. The notebook receives response data, not connector tokens. Secure pipeline input/output settings protect the billing payloads, and public portfolio previews exclude financial data. Without that connection, the publisher explicitly selects health-only mode; it does not invent or refresh costs.
 
-Pipeline health comes from the project's own execution and committed publication records. It does not depend on enabling the tenant data-collection setting used by the deferred native agent.
+Pipeline health comes from the project's own execution and committed publication records.
 
 ## Decision-focused business pages
 

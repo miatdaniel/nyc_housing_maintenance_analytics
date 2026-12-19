@@ -13,8 +13,5 @@
         }
       }
     }
-  ],
-  "operationsAgent": {
-    "enabled": true
-  }
+  ]
 }

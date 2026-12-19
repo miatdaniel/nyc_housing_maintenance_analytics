@@ -89,29 +89,13 @@ Keep the initial baseline and daily raw changes for the project lifetime. A know
 
 Rebuild into controlled candidate tables, run checks, and reconcile before replacing business outputs. Do not describe a rollback or rebuild as tested until the test evidence exists.
 
-## Alerts and agent
-
-Standard failure alerts and the clearly labelled 85% demonstration remain separate from AI diagnosis and actual billing.
-
-The native pipeline monitoring agent, if supported and approved, recommends next checks. It does not repair records, bypass gates, or change deployments automatically.
-
-### Native scheduled-run alerts
-
-Use the pipeline scheduler's built-in failure notifications for the production daily and independent monitoring jobs. These alerts need no messaging activity or saved sender connection.
-
-Configure approved recipients in Fabric's scheduler or Monitor hub when enabling production schedules. Keep recipient details out of source control. Native failure notifications apply to scheduled runs, not manual runs; verify a controlled scheduled failure and receipt before marking delivery complete.
-
-The current release has no enabled production schedule or configured delivery proof. Pipeline failure records and operational report status remain visible separately. Do not describe the tested failure condition as a delivered alert.
-
-Reference: [Fabric job alerts](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub-alerts).
-
-### Prove native scheduling in testing
+## Prove native scheduling in testing
 
 Run [the scheduled pipeline check](../project_tests/test_scheduled_pipeline.ps1) after the testing release. It refuses to run beside an active publication or another enabled schedule, creates a short-lived UTC schedule, and accepts only a new job whose native `invokeType` is `Scheduled`.
 
 The check records the actual cloud outcome privately and removes only the schedule it creates. A manual pipeline run, or merely creating a schedule, is not scheduling proof. The final result is valid only when both the run succeeds and schedule cleanup is confirmed.
 
-### Check budget conditions without notifications
+## Budget-condition tests
 
 Run the focused monitoring-rule cases with:
 
@@ -119,11 +103,11 @@ Run the focused monitoring-rule cases with:
 python -m unittest discover -s .\project_tests -p test_monitor_rules.py -v
 ```
 
-`pipeline_housing_budget_test` keeps demonstration values separate from business records and real spending. The notebook returns the condition and refreshes the labelled test report; a named pipeline activity creates the expected threshold failure. This test pipeline contains no message activity and does not change an Azure budget.
+`pipeline_housing_budget_test` keeps demonstration values separate from business records and real spending. The notebook returns the condition and refreshes the labelled test report; a named pipeline activity creates the expected threshold failure. The test does not change an Azure budget.
 
-Real capacity billing is separate. It includes other workloads on the supplied capacity and must not be labelled as the exact housing project's cost. A monthly real-budget limit and recurring notification policy require explicit configuration before production operation.
+Real capacity billing is separate. It includes other workloads on the supplied capacity and must not be labelled as the exact housing project's cost. A monthly real-budget limit requires separate explicit configuration.
 
-### Independent health and optional billing
+## Independent health and optional billing
 
 The standard monitoring deployment uses health-only mode. It needs no new connection and reports a named pipeline failure when daily publication is late, unsuccessful or has unresolved quality records. Before 03:00 UTC the previous day's publication is valid; from 03:00 UTC the check requires a publication since 02:00 UTC that day.
 
